@@ -1028,7 +1028,7 @@ async def main():
     try:
         await dp.start_polling(bot)
     finally:
-        await state_sync.flush()
+        await state_sync.flush(db)
 
 asyncio.run(main())
 

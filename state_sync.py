@@ -29,6 +29,7 @@ ENABLED = bool(GITHUB_TOKEN and "/" in STATE_REPO)
 API = "https://api.github.com"
 _sha = None
 _dirty = None
+_last_pushed_changes = None  # db.total_changes на момент последней успешной выгрузки
 
 
 def _contents_url():
@@ -159,7 +160,7 @@ def dirty():
 
 async def run_sync(db):
     """Фоновая задача: выгружает базу вскоре после каждого коммита."""
-    global _dirty
+    global _dirty, _last_pushed_changes
     if not ENABLED:
         return
     _dirty = asyncio.Event()
@@ -168,8 +169,10 @@ async def run_sync(db):
     try:
         await asyncio.to_thread(push_snapshot)
         print(f"state: синхронизация с {STATE_REPO}/{STATE_PATH} активна")
+        _last_pushed_changes = db.total_changes
     except Exception as e:
         print("state initial push error:", e)
+        last = -1  # заставит повторить выгрузку в фоне
     while True:
         try:
             await asyncio.wait_for(_dirty.wait(), timeout=60)
@@ -190,14 +193,27 @@ async def run_sync(db):
                 await asyncio.sleep(2 + attempt * 3)
         if ok:
             last = db.total_changes
+            _last_pushed_changes = last
         else:
             await asyncio.sleep(5)
             _dirty.set()
 
 
-async def flush():
-    """Финальный сброс при штатной остановке процесса."""
+async def flush(db=None):
+    """Финальный сброс при штатной остановке процесса.
+
+    Выгружаем, только если после последней выгрузки были изменения: иначе
+    старый инстанс при редеплое мог бы перезаписать более свежий снимок,
+    который уже успел сделать новый инстанс.
+    """
     if not ENABLED:
+        return
+    pending = db is not None and (
+        _last_pushed_changes is None or db.total_changes != _last_pushed_changes)
+    if _dirty is not None and _dirty.is_set():
+        pending = True
+    if not pending:
+        print("state: несохранённых изменений нет, финальный сброс не нужен")
         return
     try:
         await asyncio.to_thread(push_snapshot)
