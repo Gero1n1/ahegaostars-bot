@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: ahegaostars-bot
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: BOT_TOKEN
+        sync: false
+      - key: CRYPTO_TOKEN
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: SUPPORT_URL
+        sync: false
+      - key: ORDERS_CHAT
+        sync: false
+      - key: TONAPI_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: STATE_REPO
+        sync: false
+      - key: STATE_PATH
+        value: shop.db

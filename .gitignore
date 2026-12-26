@@ -1,0 +1,18 @@
+# секреты
+.env
+.env.*
+!.env.example
+
+# локальная база и её служебные файлы
+shop.db
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/

@@ -1,0 +1,44 @@
+name: keep-alive
+
+# Пингует бесплатный Render-сервис, чтобы он не засыпал (Render усыпляет
+# web service после 15 минут без входящего HTTP-трафика).
+# URL сервиса хранится в переменной репозитория APP_URL (Settings -> Variables).
+# Раз в сутки workflow также коммитит файл .keepalive, чтобы GitHub не отключил
+# расписание из-за 60 дней без активности в репозитории.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping health endpoint
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then echo "::error::APP_URL variable is not set"; exit 1; fi
+          curl -fsS -m 25 --retry 3 --retry-delay 5 "$APP_URL/health" && echo " ok"
+
+      - name: Daily heartbeat commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          today=$(date -u +%F)
+          cur=$(gh api "repos/$REPO/contents/.keepalive" --jq '.content' 2>/dev/null | base64 -d 2>/dev/null || true)
+          if [ "$cur" = "$today" ]; then echo "heartbeat already done today"; exit 0; fi
+          sha=$(gh api "repos/$REPO/contents/.keepalive" --jq '.sha' 2>/dev/null || true)
+          args=(-f message="chore: keep-alive heartbeat $today" -f content="$(printf '%s\n' "$today" | base64 -w0)" -f branch=main)
+          [ -n "$sha" ] && args+=(-f sha="$sha")
+          gh api -X PUT "repos/$REPO/contents/.keepalive" "${args[@]}" >/dev/null && echo "heartbeat committed"
