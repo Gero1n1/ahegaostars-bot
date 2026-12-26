@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ахегао звёздочки — Telegram Stars и Premium за TON</title>
+  <meta name="description" content="Покупка Telegram Stars и Telegram Premium за TON в боте @ahegaostars_bot: понятные цены, оплата через Crypto Bot, выдача за несколько минут.">
+  <meta name="theme-color" content="#090604">
+  <meta property="og:title" content="ахегао звёздочки — Telegram Stars и Premium за TON">
+  <meta property="og:description" content="Понятные цены, оплата в TON, выдача за несколько минут.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="ахегао звёздочки — на главную">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="bm" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#ffd98a"/><stop offset="0.55" stop-color="#ff9d3c"/><stop offset="1" stop-color="#ff6a1a"/>
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
+          <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="url(#bm)"/>
+        </svg>
+        <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
+      </a>
+
+      <nav class="header-nav" aria-label="Основная навигация">
+        <a href="#prices">Цены</a>
+        <a href="#how">Как это работает</a>
+        <a href="#features">Возможности</a>
+        <a href="#faq">Вопросы</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-primary btn-sm" href="https://t.me/ahegaostars_bot" target="_blank" rel="noopener">
+          Открыть бота
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="hero" aria-labelledby="hero-title">
+      <canvas class="hero-shader" id="hero-shader" aria-hidden="true"></canvas>
+      <div class="hero-grain" aria-hidden="true"></div>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Telegram Stars · Premium · TON</p>
+          <h1 id="hero-title">Звёзды и Telegram Premium <span class="grad-text">за TON</span></h1>
+          <p class="hero-lead">Пополни звёзды себе или другу: выбери пакет в боте, оплати TON через Crypto Bot — звёзды придут в течение нескольких минут.</p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="https://t.me/ahegaostars_bot" target="_blank" rel="noopener">
+              Открыть @ahegaostars_bot
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#prices">Смотреть цены</a>
+          </div>
+
+          <dl class="hero-stats">
+            <div><dt>Заказов выдано</dt><dd data-stat="done">—</dd></div>
+            <div><dt>Покупателей</dt><dd data-stat="users">—</dd></div>
+            <div><dt>Выдача</dt><dd>за минуты</dd></div>
+          </dl>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="visual-glow"></div>
+          <div class="chat-card">
+            <div class="chat-head">
+              <span class="chat-avatar">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.2c.7 5.6 3.9 8.8 9.5 9.5-5.6.7-8.8 3.9-9.5 9.5-.7-5.6-3.9-8.8-9.5-9.5 5.6-.7 8.8-3.9 9.5-9.5Z"/></svg>
+              </span>
+              <span class="chat-who">
+                <span class="chat-name">@ahegaostars_bot</span>
+                <span class="chat-status"><span class="online-dot"></span>бот · онлайн</span>
+              </span>
+              <span class="chat-badge">TON</span>
+            </div>
+            <div class="chat-body">
+              <div class="bubble bubble-bot">
+                Выберите количество звёзд ⭐
+                <div class="chat-chips"><span>50</span><span>100</span><span class="is-active">500</span><span>350</span></div>
+              </div>
+              <div class="bubble bubble-user">500 ⭐ → @username</div>
+              <div class="bubble bubble-bot bubble-invoice">
+                <div class="invoice-row"><span class="invoice-title">500 ⭐</span><span class="invoice-price">8,2295 TON</span></div>
+                <div class="invoice-actions">
+                  <span class="mock-btn mock-btn-primary">Оплатить</span>
+                  <span class="mock-btn">Я оплатил</span>
+                </div>
+              </div>
+              <div class="bubble bubble-bot bubble-done">
+                <span class="done-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+                Оплата получена — заказ выдан
+              </div>
+            </div>
+          </div>
+          <div class="float-chip float-chip-1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z"/></svg>
+            Выдача за минуты
+          </div>
+          <div class="float-chip float-chip-2">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.5 7 9.5 4.1-2 7-5.2 7-9.5V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+            Оплата в TON
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ЦЕНЫ ================= -->
+    <section class="section prices" id="prices" aria-labelledby="prices-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">Прайс</p>
+          <h2 class="section-title" id="prices-title">Понятные цены в TON</h2>
+          <p class="section-lead">Стоимость видна до оплаты. Цены на сайте те же, что и в боте, и обновляются автоматически.</p>
+        </div>
+
+        <div class="prices-toolbar reveal">
+          <div class="segmented" role="tablist" aria-label="Что покупаем" style="--seg-count: 2; --seg-index: 0;" id="prices-tabs">
+            <span class="segmented-thumb" aria-hidden="true"></span>
+            <button type="button" class="segmented-item" id="tab-stars" role="tab" aria-selected="true" aria-controls="panel-stars">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2c.7 5.6 3.9 8.8 9.5 9.5-5.6.7-8.8 3.9-9.5 9.5-.7-5.6-3.9-8.8-9.5-9.5 5.6-.7 8.8-3.9 9.5-9.5Z"/></svg>
+              Звёзды
+            </button>
+            <button type="button" class="segmented-item" id="tab-prem" role="tab" aria-selected="false" aria-controls="panel-prem" tabindex="-1">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4.5 3.5L12 5l4.5 6.5L21 8l-1.8 10H4.8L3 8Z"/></svg>
+              Premium
+            </button>
+          </div>
+          <p class="prices-note" id="ton-rate" hidden></p>
+        </div>
+
+        <div class="price-panels reveal">
+          <div role="tabpanel" id="panel-stars" aria-labelledby="tab-stars">
+            <div class="price-grid" id="stars-grid">
+              <div class="price-skeleton" aria-hidden="true"><span class="skeleton" style="width:45%;height:34px"></span><span class="skeleton" style="width:70%;height:22px"></span><span class="skeleton" style="width:55%;height:14px"></span></div>
+              <div class="price-skeleton" aria-hidden="true"><span class="skeleton" style="width:45%;height:34px"></span><span class="skeleton" style="width:70%;height:22px"></span><span class="skeleton" style="width:55%;height:14px"></span></div>
+              <div class="price-skeleton" aria-hidden="true"><span class="skeleton" style="width:45%;height:34px"></span><span class="skeleton" style="width:70%;height:22px"></span><span class="skeleton" style="width:55%;height:14px"></span></div>
+              <div class="price-skeleton" aria-hidden="true"><span class="skeleton" style="width:45%;height:34px"></span><span class="skeleton" style="width:70%;height:22px"></span><span class="skeleton" style="width:55%;height:14px"></span></div>
+            </div>
+          </div>
+          <div role="tabpanel" id="panel-prem" aria-labelledby="tab-prem" hidden>
+            <div class="price-grid price-grid-prem" id="prem-grid"></div>
+          </div>
+        </div>
+
+        <p class="prices-foot reveal">Оплата принимается в TON через Crypto Bot. После оплаты бот сам пришлёт уведомление в чат.</p>
+      </div>
+    </section>
+
+    <!-- ================= КАК ЭТО РАБОТАЕТ ================= -->
+    <section class="section how" id="how" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">Как это работает</p>
+          <h2 class="section-title" id="how-title">От заказа до звёзд — четыре шага</h2>
+          <p class="section-lead">Всё происходит в переписке с ботом: без регистраций, форм и ожидания оператора.</p>
+        </div>
+
+        <ol class="steps">
+          <li class="step-card reveal" style="--reveal-delay: 0ms">
+            <span class="step-num">01</span>
+            <h3>Открой бота</h3>
+            <p>Нажми «Купить звёзды» или «Premium» в меню @ahegaostars_bot.</p>
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.5L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 11.5h7M8.5 14.5h4"/></svg>
+            </span>
+          </li>
+          <li class="step-card reveal" style="--reveal-delay: 60ms">
+            <span class="step-num">02</span>
+            <h3>Укажи получателя</h3>
+            <p>Введи @username или выбери «Себе» — звёзды придут на этот аккаунт.</p>
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="8.5" cy="7.5" r="3.5"/><path d="M19 8v6M22 11h-6"/></svg>
+            </span>
+          </li>
+          <li class="step-card reveal" style="--reveal-delay: 120ms">
+            <span class="step-num">03</span>
+            <h3>Оплати TON</h3>
+            <p>Бот создаст счёт в Crypto Bot. Оплата подтвердится автоматически.</p>
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="14" rx="3"/><path d="M2.5 10h19"/><path d="M16.5 15h2"/></svg>
+            </span>
+          </li>
+          <li class="step-card reveal" style="--reveal-delay: 180ms">
+            <span class="step-num">04</span>
+            <h3>Получи заказ</h3>
+            <p>Выдача занимает несколько минут. Когда звёзды отправлены, бот напишет в чат.</p>
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.5 7 9.5 4.1-2 7-5.2 7-9.5V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+            </span>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ================= ВОЗМОЖНОСТИ ================= -->
+    <section class="section features" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">Возможности</p>
+          <h2 class="section-title" id="features-title">Всё, что нужно, — внутри бота</h2>
+          <p class="section-lead">Покупка, оплата, уведомления и история заказов собраны в одном месте.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card reveal" style="--reveal-delay: 0ms">
+            <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z"/></svg></span>
+            <h3>Выдача за минуты</h3>
+            <p>Оплаченный заказ сразу попадает в обработку, а бот присылает уведомление, когда звёзды отправлены.</p>
+          </article>
+          <article class="feature-card reveal" style="--reveal-delay: 50ms">
+            <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="14" rx="3"/><path d="M2.5 10h19"/><path d="M16.5 15h2"/></svg></span>
+            <h3>Оплата в TON</h3>
+            <p>Счёт создаётся в Crypto Bot. Платёж подтверждается сам — ничего не нужно отправлять вручную.</p>
+          </article>
+          <article class="feature-card reveal" style="--reveal-delay: 100ms">
+            <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="8.5" cy="7.5" r="3.5"/><path d="M19 8v6M22 11h-6"/></svg></span>
+            <h3>Любой получатель</h3>
+            <p>Купи звёзды или Premium себе или другому пользователю — достаточно знать его @username.</p>
+          </article>
+          <article class="feature-card reveal" style="--reveal-delay: 0ms">
+            <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg></span>
+            <h3>Курс TON в боте</h3>
+            <p>Живой график TON к USD, RUB и UAH, история покупок и лидерборд покупателей.</p>
+          </article>
+          <article class="feature-card reveal" style="--reveal-delay: 50ms">
+            <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 12.4 21.6a2 2 0 0 1-2.8 0L3 15V3h12l5.6 5.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
+            <h3>Цены без сюрпризов</h3>
+            <p>Стоимость пакета видна до оплаты — и в боте, и здесь на сайте. Никаких скрытых комиссий.</p>
+          </article>
+          <article class="feature-card reveal" style="--reveal-delay: 100ms">
+            <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.5L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 11.5h7M8.5 14.5h4"/></svg></span>
+            <h3>Поддержка на связи</h3>
+            <p>Вопрос по заказу? Напиши в поддержку — ссылка на неё есть в меню бота и в подвале сайта.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="section faq" id="faq" aria-labelledby="faq-title">
+      <div class="container faq-layout">
+        <div class="section-head reveal" style="margin-bottom: 0;">
+          <p class="eyebrow">Вопросы</p>
+          <h2 class="section-title" id="faq-title">Частые вопросы</h2>
+          <p class="section-lead">Коротко о покупке, оплате и выдаче заказов.</p>
+        </div>
+
+        <div class="faq-list reveal">
+          <details class="faq-item">
+            <summary>
+              Как купить звёзды?
+              <span class="faq-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            </summary>
+            <div class="faq-answer"><p>Открой @ahegaostars_bot, нажми «Купить звёзды», укажи @username получателя и выбери пакет. Бот создаст счёт в TON и пришлёт кнопку для оплаты.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              Сколько ждать после оплаты?
+              <span class="faq-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            </summary>
+            <div class="faq-answer"><p>Обычно выдача занимает несколько минут. Бот сам увидит оплату, пришлёт подтверждение и напишет, когда звёзды отправлены получателю.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              Какие способы оплаты?
+              <span class="faq-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            </summary>
+            <div class="faq-answer"><p>Оплата принимается в TON через Crypto Bot (@CryptoBot). Счёт действует один час; если не успел оплатить — просто создай новый.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              Можно ли купить Telegram Premium?
+              <span class="faq-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            </summary>
+            <div class="faq-answer"><p>Да, Premium доступен на 3 месяца, 6 месяцев и 1 год. Актуальные цены — в разделе «Цены» выше и в самом боте.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              Что делать, если звёзды не пришли?
+              <span class="faq-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            </summary>
+            <div class="faq-answer"><p>Напиши в поддержку и пришли номер счёта — его видно в разделе «Профиль → Мои заказы». Обычно вопрос решается в тот же день.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              Это безопасно?
+              <span class="faq-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            </summary>
+            <div class="faq-answer"><p>Оплата проходит через Crypto Bot, а бот не запрашивает пароль или доступ к аккаунту Telegram. Для заказа нужен только @username получателя.</p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CTA ================= -->
+    <section class="cta-band" aria-labelledby="cta-title">
+      <div class="container">
+        <div class="cta-card reveal">
+          <div class="cta-glow" aria-hidden="true"></div>
+          <h2 id="cta-title">Пополни звёзды за пару минут</h2>
+          <p>Открой бота в Telegram — пакеты, оплата и выдача уже внутри.</p>
+          <a class="btn btn-primary btn-lg" href="https://t.me/ahegaostars_bot" target="_blank" rel="noopener">
+            Открыть @ahegaostars_bot
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="ахегао звёздочки — на главную">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
+            <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="#ff9d3c"/>
+          </svg>
+          <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
+        </a>
+        <p>Звёзды и Telegram Premium за TON. Оплата через Crypto Bot, курс TON — TonAPI.</p>
+      </div>
+      <nav class="footer-col" aria-label="Бот">
+        <h3>Бот</h3>
+        <a href="https://t.me/ahegaostars_bot" target="_blank" rel="noopener">@ahegaostars_bot</a>
+        <a href="#prices">Цены</a>
+        <a href="#faq">Вопросы</a>
+      </nav>
+      <nav class="footer-col" aria-label="Сервис">
+        <h3>Сервис</h3>
+        <a href="https://t.me/nihilistmen" target="_blank" rel="noopener" data-support>Поддержка</a>
+        <a href="/admin">Панель управления</a>
+      </nav>
+    </div>
+    <div class="container footer-bottom">
+      <p>© <span id="year">2026</span> @ahegaostars_bot</p>
+      <p>Telegram Stars · Premium · TON</p>
+    </div>
+  </footer>
+
+  <script src="/assets/js/landing.js" defer></script>
+</body>
+</html>

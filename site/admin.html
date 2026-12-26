@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Панель управления — ahegaostars</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#090604">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body class="admin-body">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <!-- ================= ВХОД ================= -->
+  <div class="login-view" id="login-view" hidden>
+    <main class="login-card" aria-labelledby="login-title">
+      <a class="brand login-brand" href="/" aria-label="ahegaostars — на сайт">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="bm-login" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#ffd98a"/><stop offset="0.55" stop-color="#ff9d3c"/><stop offset="1" stop-color="#ff6a1a"/>
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
+          <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="url(#bm-login)"/>
+        </svg>
+        <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
+      </a>
+
+      <span class="login-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></svg>
+      </span>
+      <h1 class="login-title" id="login-title">Вход в панель</h1>
+      <p class="login-text">Открой бота <a href="https://t.me/ahegaostars_bot" target="_blank" rel="noopener" style="color: var(--accent-2)">@ahegaostars_bot</a> и отправь команду <code>/panel</code> — бот пришлёт персональную ссылку с доступом.</p>
+
+      <form id="login-form" novalidate>
+        <div class="field">
+          <label class="field-label" for="login-token">Токен доступа</label>
+          <input class="field-input" id="login-token" name="token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставь токен из ссылки…" aria-describedby="login-error">
+          <p class="field-error" id="login-error" role="alert" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
+            <span></span>
+          </p>
+        </div>
+        <button class="btn btn-primary" type="submit" id="login-submit" style="width: 100%; margin-top: 16px;">
+          <span class="spinner btn-spinner" aria-hidden="true"></span>
+          <span>Войти</span>
+        </button>
+      </form>
+
+      <p class="login-foot"><a href="/">← Вернуться на сайт</a></p>
+    </main>
+  </div>
+
+  <!-- ================= ПАНЕЛЬ ================= -->
+  <div class="admin-shell" id="app-view" hidden>
+    <aside class="sidebar" aria-label="Навигация панели">
+      <div class="sidebar-brand">
+        <a class="brand" href="/" aria-label="ahegaostars — на сайт">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
+            <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="#ff9d3c"/>
+          </svg>
+          <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
+        </a>
+      </div>
+
+      <p class="sidebar-label">Панель управления</p>
+      <nav class="side-nav" aria-label="Разделы">
+        <a class="side-link" href="/admin?view=overview" data-nav="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="12" width="7.5" height="9" rx="2"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="2"/></svg>
+          Обзор
+        </a>
+        <a class="side-link" href="/admin?view=orders" data-nav="orders">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h12a1.5 1.5 0 0 1 1.5 1.5v17l-2.7-1.8-2.7 1.8-2.1-1.8-2.1 1.8-2.7-1.8L4.5 21V4A1.5 1.5 0 0 1 6 2.5Z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>
+          Заказы
+          <span class="side-count" data-count="waiting" hidden>0</span>
+        </a>
+        <a class="side-link" href="/admin?view=users" data-nav="users">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="9" cy="7.5" r="3.5"/><path d="M22 20v-1.5a4 4 0 0 0-3-3.87"/><path d="M16.5 4.2a3.5 3.5 0 0 1 0 6.6"/></svg>
+          Пользователи
+        </a>
+        <a class="side-link" href="/admin?view=prices" data-nav="prices">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a2 2 0 0 1-2.8 0L3 15V3h12l5.6 5.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+          Цены
+        </a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="side-user">
+          <span class="side-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2.2c.7 5.6 3.9 8.8 9.5 9.5-5.6.7-8.8 3.9-9.5 9.5-.7-5.6-3.9-8.8-9.5-9.5 5.6-.7 8.8-3.9 9.5-9.5Z"/></svg>
+          </span>
+          <span class="side-user-text">
+            <span class="side-user-name">Администратор</span>
+            <span class="side-user-id">ID <span id="side-user-id">—</span></span>
+          </span>
+        </div>
+        <a class="side-link-btn" href="/" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          Открыть сайт
+        </a>
+        <button type="button" class="side-link-btn" id="logout-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5.5A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3H9"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+          Выйти
+        </button>
+      </div>
+    </aside>
+
+    <main class="admin-main" id="main">
+      <div class="mobile-top">
+        <a class="brand" href="/admin?view=overview" data-nav="overview" aria-label="ahegaostars — панель управления">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
+            <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="#ff9d3c"/>
+          </svg>
+          <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
+        </a>
+        <button type="button" class="icon-btn" id="logout-btn-mobile" aria-label="Выйти из панели">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5.5A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3H9"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+      </div>
+
+      <header class="topbar">
+        <div>
+          <h1 class="topbar-title" id="page-title">Обзор</h1>
+          <p class="topbar-sub" id="page-sub">Продажи, заказы и покупатели</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="updated-at" id="updated-at"></span>
+          <button type="button" class="icon-btn" id="refresh-btn" aria-label="Обновить данные">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.3L20 15.5"/><path d="M20 20v-4.5h-4.5"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- ============ ОБЗОР ============ -->
+      <section class="view" id="view-overview" aria-label="Обзор" hidden>
+        <div class="kpi-grid" id="kpi-grid"></div>
+
+        <div class="grid-main">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Выручка по дням</h2>
+              <div class="segmented segmented-sm" id="chart-days" role="group" aria-label="Период графика" style="--seg-count: 3; --seg-index: 1;">
+                <span class="segmented-thumb" aria-hidden="true"></span>
+                <button type="button" class="segmented-item" data-days="7" aria-pressed="false">7 дней</button>
+                <button type="button" class="segmented-item" data-days="14" aria-pressed="true">14 дней</button>
+                <button type="button" class="segmented-item" data-days="30" aria-pressed="false">30 дней</button>
+              </div>
+            </div>
+            <div class="chart-wrap" id="chart-wrap" tabindex="0" role="img" aria-label="График выручки">
+              <div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>
+            </div>
+            <div class="chart-legend"><i aria-hidden="true"></i> Выручка по оплаченным и выданным заказам, TON</div>
+          </div>
+
+          <div class="col-stack">
+            <div class="panel" id="status-panel"></div>
+            <div class="panel" id="top-panel"></div>
+          </div>
+        </div>
+
+        <div class="panel table-panel">
+          <div class="table-head">
+            <h2 class="panel-title">Последние заказы</h2>
+            <a class="panel-link" href="/admin?view=orders" data-nav="orders">Все заказы →</a>
+          </div>
+          <div id="recent-orders"></div>
+        </div>
+      </section>
+
+      <!-- ============ ЗАКАЗЫ ============ -->
+      <section class="view" id="view-orders" aria-label="Заказы" hidden>
+        <div class="toolbar">
+          <div class="tabs" id="order-tabs" role="group" aria-label="Фильтр по статусу">
+            <button type="button" class="tab" data-status="all" aria-pressed="true">Все <span class="tab-count" data-count="all">0</span></button>
+            <button type="button" class="tab" data-status="new" aria-pressed="false">Ждут оплаты <span class="tab-count" data-count="new">0</span></button>
+            <button type="button" class="tab" data-status="paid" aria-pressed="false">Оплачено <span class="tab-count" data-count="paid">0</span></button>
+            <button type="button" class="tab" data-status="done" aria-pressed="false">Выдано <span class="tab-count" data-count="done">0</span></button>
+          </div>
+          <div class="toolbar-row">
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+              <input class="search-input" id="orders-search" type="search" name="order-search" placeholder="Поиск: покупатель, получатель, товар, № счёта…" autocomplete="off" spellcheck="false" aria-label="Поиск по заказам">
+              <button type="button" class="search-clear" id="orders-search-clear" aria-label="Очистить поиск" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel table-panel">
+          <div id="orders-content" aria-live="off"></div>
+          <div class="pagination" id="orders-pagination">
+            <span class="page-info" id="orders-page-info"></span>
+            <div class="page-controls">
+              <button type="button" class="icon-btn icon-btn-sm" id="orders-prev" aria-label="Предыдущая страница" disabled>
+                <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>
+              </button>
+              <span class="page-label" id="orders-page-label"></span>
+              <button type="button" class="icon-btn icon-btn-sm" id="orders-next" aria-label="Следующая страница" disabled>
+                <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ ПОЛЬЗОВАТЕЛИ ============ -->
+      <section class="view" id="view-users" aria-label="Пользователи" hidden>
+        <div class="toolbar">
+          <div class="toolbar-row">
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+              <input class="search-input" id="users-search" type="search" name="user-search" placeholder="Поиск: ID или имя покупателя…" autocomplete="off" spellcheck="false" aria-label="Поиск по пользователям">
+              <button type="button" class="search-clear" id="users-search-clear" aria-label="Очистить поиск" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel table-panel">
+          <div id="users-content"></div>
+          <div class="pagination" id="users-pagination">
+            <span class="page-info" id="users-page-info"></span>
+            <div class="page-controls">
+              <button type="button" class="icon-btn icon-btn-sm" id="users-prev" aria-label="Предыдущая страница" disabled>
+                <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>
+              </button>
+              <span class="page-label" id="users-page-label"></span>
+              <button type="button" class="icon-btn icon-btn-sm" id="users-next" aria-label="Следующая страница" disabled>
+                <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ ЦЕНЫ ============ -->
+      <section class="view" id="view-prices" aria-label="Цены" hidden>
+        <div class="price-editor">
+          <div class="panel pe-card" id="pe-stars" aria-label="Пакеты звёзд"></div>
+          <div class="panel pe-card" id="pe-prem" aria-label="Пакеты Premium"></div>
+        </div>
+
+        <div class="save-bar" id="save-bar">
+          <span class="save-bar-text"><span class="save-bar-dot" aria-hidden="true"></span>Есть несохранённые изменения</span>
+          <div class="save-bar-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="prices-reset">Отменить</button>
+            <button type="button" class="btn btn-primary btn-sm" id="prices-save">
+              <span class="spinner btn-spinner" aria-hidden="true"></span>
+              <span>Сохранить цены</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Разделы панели">
+      <a class="tabbar-link" href="/admin?view=overview" data-nav="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="12" width="7.5" height="9" rx="2"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="2"/></svg>
+        Обзор
+      </a>
+      <a class="tabbar-link" href="/admin?view=orders" data-nav="orders">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h12a1.5 1.5 0 0 1 1.5 1.5v17l-2.7-1.8-2.7 1.8-2.1-1.8-2.1 1.8-2.7-1.8L4.5 21V4A1.5 1.5 0 0 1 6 2.5Z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>
+        Заказы
+      </a>
+      <a class="tabbar-link" href="/admin?view=users" data-nav="users">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20"/><circle cx="9" cy="7.5" r="3.5"/><path d="M22 20v-1.5a4 4 0 0 0-3-3.87"/><path d="M16.5 4.2a3.5 3.5 0 0 1 0 6.6"/></svg>
+        Пользователи
+      </a>
+      <a class="tabbar-link" href="/admin?view=prices" data-nav="prices">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a2 2 0 0 1-2.8 0L3 15V3h12l5.6 5.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+        Цены
+      </a>
+    </nav>
+  </div>
+
+  <!-- ================= ДИАЛОГИ ================= -->
+  <dialog class="dialog" id="order-dialog" aria-labelledby="order-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="order-dialog-title">Заказ</h2>
+          <p class="dialog-desc" id="order-dialog-desc"></p>
+        </div>
+        <button type="button" class="icon-btn icon-btn-sm" data-close-dialog aria-label="Закрыть окно">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body" id="order-dialog-body"></div>
+      <div class="dialog-actions" id="order-dialog-actions"></div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text" style="width: min(100% - 28px, 430px);">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <div>
+          <h2 class="dialog-title" id="confirm-title">Подтвердите действие</h2>
+          <p class="dialog-desc" id="confirm-text"></p>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="confirm-cancel">Отмена</button>
+        <button type="button" class="btn btn-primary btn-sm" id="confirm-ok">Подтвердить</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  <script src="/assets/js/admin.js" defer></script>
+</body>
+</html>

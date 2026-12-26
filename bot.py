@@ -9,9 +9,11 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (Message, CallbackQuery, InputMediaPhoto,
                            FSInputFile)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from types import SimpleNamespace
 from config import (BOT_TOKEN, CRYPTO_TOKEN, ADMIN_ID,
                     ORDERS_CHAT, SUPPORT_URL)
 import state_sync
+import webapp
 
 # Стартовые цены (используются ТОЛЬКО при первом запуске).
 # Дальше цены меняются командой /cena и живут в базе.
@@ -39,6 +41,12 @@ dp = Dispatcher()
 API = "https://pay.crypt.bot/api/"
 H = {"Crypto-Pay-API-Token": CRYPTO_TOKEN}
 pending = {}
+# Секрет для подписи ссылок в веб-панель (команда /panel).
+PANEL_SECRET = "panel:" + BOT_TOKEN
+# Публичный адрес сайта (Render задаёт RENDER_EXTERNAL_URL сам).
+PUBLIC_URL = (os.environ.get("RENDER_EXTERNAL_URL")
+              or os.environ.get("PUBLIC_URL")
+              or "https://ahegaostars-bot.onrender.com").strip().rstrip("/")
 
 # На хостинге без постоянного диска база восстанавливается из GitHub
 # (см. state_sync.py). Локально, без GITHUB_TOKEN/STATE_REPO, это no-op.
@@ -61,6 +69,12 @@ db.execute("""create table if not exists orders(
 db.execute("create table if not exists banners(key text primary key, file_id text)")
 db.execute("""create table if not exists prices(
     kind text, pack text, price real, primary key(kind, pack))""")
+# миграция: время оплаты и выдачи заказа (для веб-панели и статистики)
+_order_cols = {r[1] for r in db.execute("pragma table_info(orders)")}
+if "paid_at" not in _order_cols:
+    db.execute("alter table orders add column paid_at integer")
+if "done_at" not in _order_cols:
+    db.execute("alter table orders add column done_at integer")
 if not db.execute("select 1 from prices").fetchone():
     for p, v in DEFAULT_STARS.items():
         db.execute("insert into prices values('stars',?,?)", (p, v))
@@ -196,8 +210,9 @@ def packs_view(kind, target):
 
 async def process_paid(iid):
     cur = db.execute(
-        "update orders set status='paid' where invoice_id=? and status='new'",
-        (iid,))
+        "update orders set status='paid', paid_at=? "
+        "where invoice_id=? and status='new'",
+        (int(time.time()), iid))
     db.commit()
     if cur.rowcount == 0:
         return False
@@ -255,12 +270,28 @@ async def chat_id(m: Message):
     await m.answer(f"ID этого чата: <code>{m.chat.id}</code>")
 
 
+@dp.message(Command("panel"))
+async def panel(m: Message):
+    if m.from_user.id != ADMIN_ID:
+        return
+    token = webapp.make_token(ADMIN_ID, PANEL_SECRET)
+    url = f"{PUBLIC_URL}/admin#t={token}"
+    await m.answer(
+        "🖥 <b>Панель управления</b>\n\n"
+        "Заказы, выручка, покупатели и цены — в браузере.\n"
+        "Кнопка ниже открывает панель без ввода пароля. Ссылка личная, "
+        "действует 90 дней — не пересылай её.\n\n"
+        f"<code>{html.escape(url)}</code>",
+        reply_markup=kb([("Открыть панель", url)]))
+
+
 @dp.message(Command("admin"))
 async def admin_help(m: Message):
     if m.from_user.id != ADMIN_ID:
         return
     await m.answer(
         "🛠 <b>Админ-команды</b>\n\n"
+        "/panel — веб-панель: заказы, статистика, цены\n"
         "/cena — цены (смотреть и менять)\n"
         "/broadcast текст — рассылка всем (с подтверждением)\n"
         "/broadcast — ответом на сообщение (можно с фото) разошлёт его\n"
@@ -575,28 +606,45 @@ async def check(c: CallbackQuery):
     await c.answer("Оплата принята ✅", show_alert=True)
 
 
-@dp.callback_query(F.data.startswith("done:"))
-async def done(c: CallbackQuery):
-    if c.from_user.id != ADMIN_ID:
-        return await c.answer("Только админ", show_alert=True)
-    iid = int(c.data.split(":")[1])
+async def mark_done(iid):
+    """Отмечает оплаченный заказ выданным и уведомляет покупателя.
+
+    Используется и кнопкой «Выдано» в Telegram, и веб-панелью.
+    Возвращает (код, заказ): код — 'ok', 'not_found' или 'bad_status'.
+    """
+    row = db.execute("select status, user_id, item, target from orders "
+                     "where invoice_id=?", (iid,)).fetchone()
+    if not row:
+        return "not_found", None
     cur = db.execute(
-        "update orders set status='done' where invoice_id=? and status='paid'",
-        (iid,))
+        "update orders set status='done', done_at=? "
+        "where invoice_id=? and status='paid'",
+        (int(time.time()), iid))
     db.commit()
     if cur.rowcount == 0:
-        return await c.answer("Уже отмечено", show_alert=True)
-    user_id, item, target = db.execute(
-        "select user_id,item,target from orders where invoice_id=?",
-        (iid,)).fetchone()
-    await c.message.edit_text(c.message.html_text + "\n\n✅ <b>Выдано</b>",
-                              reply_markup=None)
+        return "bad_status", None
+    _, user_id, item, target = row
     try:
         await send(user_id, "done",
                    f"🎉 <b>Готово!</b>\n\n{item} отправлено на "
                    f"{html.escape(target)}. Спасибо за покупку 💗")
     except Exception:
         pass
+    return "ok", {"invoice_id": iid, "user_id": user_id, "item": item,
+                  "target": target}
+
+
+@dp.callback_query(F.data.startswith("done:"))
+async def done(c: CallbackQuery):
+    if c.from_user.id != ADMIN_ID:
+        return await c.answer("Только админ", show_alert=True)
+    iid = int(c.data.split(":")[1])
+    code, _ = await mark_done(iid)
+    if code != "ok":
+        return await c.answer("Заказ не найден" if code == "not_found"
+                              else "Уже отмечено", show_alert=True)
+    await c.message.edit_text(c.message.html_text + "\n\n✅ <b>Выдано</b>",
+                              reply_markup=None)
 
 
 # ---------- профиль, история, лидерборд ----------
@@ -983,34 +1031,71 @@ async def top(c: CallbackQuery):
     await c.answer()
 
 
-async def start_health_server():
-    """Мини-HTTP-сервер для хостингов вроде Render (web service):
+async def web_ton_rate():
+    """Курс TON для сайта (кэш 60 сек, при ошибке — None)."""
+    r = await tonapi("/v2/rates", {"tokens": "ton",
+                                   "currencies": "usd,rub,uah"}, ttl=60)
+    t = next(iter(r["rates"].values()))
+    prices = {k.upper(): float(v) for k, v in t["prices"].items()}
+    return prices or None
+
+
+async def start_web_server():
+    """Сайт и админ-панель (webapp.py) на том же порту, что и /health.
     Render сам задаёт PORT и ждёт, что сервис слушает этот порт.
     Локально PORT не задан — сервер не поднимается."""
     port = int(os.environ.get("PORT", "0") or 0)
     if not port:
         return None
+    ctx = SimpleNamespace(
+        db=db, admin_id=ADMIN_ID, secret=PANEL_SECRET,
+        reload_prices=reload_prices, mark_done=mark_done,
+        support_url=SUPPORT_URL, ton_rate=web_ton_rate,
+        bot_username="ahegaostars_bot")
     from aiohttp import web
 
-    async def health(request):
-        return web.Response(text="ok")
-
-    app = web.Application()
-    app.router.add_get("/", health)
-    app.router.add_get("/health", health)
+    app = webapp.create_app(ctx)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
-    print(f"health server on 0.0.0.0:{port}")
-    return runner
+    print(f"web server (site + panel) on 0.0.0.0:{port}")
+    return runner, ctx
+
+
+async def self_ping():
+    """Страховка от засыпания Render Free: бесплатный web service засыпает
+    после 15 минут без входящего HTTP-трафика, поэтому раз в 8 минут
+    стучимся в собственный /health (плюс внешний keep-alive в GitHub Actions).
+    Работает только когда поднят веб-сервер (задан PORT)."""
+    if not os.environ.get("PORT"):
+        return
+    url = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/") or PUBLIC_URL
+    if not url.startswith("http"):
+        return
+    await asyncio.sleep(45)
+    while True:
+        try:
+            async with aiohttp.ClientSession() as s:
+                async with s.get(url + "/health",
+                                 timeout=aiohttp.ClientTimeout(total=30)) as r:
+                    print("self-ping:", r.status, flush=True)
+        except Exception as e:
+            print("self-ping error:", repr(e), flush=True)
+        await asyncio.sleep(480)
 
 
 async def main():
-    await start_health_server()
+    web_ctx = None
+    started = await start_web_server()
+    if started:
+        _, web_ctx = started
     asyncio.create_task(state_sync.run_sync(db))
+    asyncio.create_task(self_ping())
     me = await bot.get_me()
     print("Запущен как @" + me.username)
+    if web_ctx is not None:
+        web_ctx.bot_username = me.username
     try:
         from aiogram.types import (BotCommand, BotCommandScopeDefault,
                                    BotCommandScopeChat)
@@ -1030,5 +1115,7 @@ async def main():
     finally:
         await state_sync.flush(db)
 
-asyncio.run(main())
+
+if __name__ == "__main__":
+    asyncio.run(main())
 
