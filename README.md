@@ -43,6 +43,8 @@ Telegram-бот на aiogram 3 (long polling): продаёт звёзды и Te
 | `STATE_REPO` | на хостинге | `owner/repo` приватного репозитория для `shop.db` |
 | `STATE_PATH` | нет | путь файла в репозитории (по умолчанию `shop.db`) |
 | `PORT` | задаёт Render | если задан — бот поднимает HTTP-сервер `/health` |
+| `PYTHON_VERSION` | на Render | `3.12.7` |
+| `TZ` | нет | часовой пояс для времени в истории и на графиках (`Europe/Moscow`) |
 
 ## Локальный запуск
 

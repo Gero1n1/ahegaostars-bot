@@ -5,12 +5,14 @@ services:
     plan: free
     region: frankfurt
     buildCommand: pip install -r requirements.txt
-    startCommand: python bot.py
+    startCommand: python -u bot.py
     healthCheckPath: /health
     autoDeployTrigger: off
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
+      - key: TZ
+        value: Europe/Moscow
       - key: BOT_TOKEN
         sync: false
       - key: CRYPTO_TOKEN
