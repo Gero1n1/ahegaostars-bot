@@ -399,7 +399,8 @@ async def _robots(request):
 
 
 async def _favicon(request):
-    return _static_response(request, os.path.join(ASSETS_DIR, "favicon.svg"),
+    return _static_response(request,
+                            os.path.join(ASSETS_DIR, "img", "favicon.png"),
                             "public, max-age=86400")
 
 

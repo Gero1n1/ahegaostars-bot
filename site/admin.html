@@ -6,7 +6,8 @@
   <title>Панель управления — ahegaostars</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#090604">
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/img/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/fonts/fonts.css">
@@ -20,15 +21,7 @@
   <div class="login-view" id="login-view" hidden>
     <main class="login-card" aria-labelledby="login-title">
       <a class="brand login-brand" href="/" aria-label="ahegaostars — на сайт">
-        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-          <defs>
-            <linearGradient id="bm-login" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#ffd98a"/><stop offset="0.55" stop-color="#ff9d3c"/><stop offset="1" stop-color="#ff6a1a"/>
-            </linearGradient>
-          </defs>
-          <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
-          <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="url(#bm-login)"/>
-        </svg>
+        <img class="brand-mark" src="/assets/img/avatar-96.jpg" srcset="/assets/img/avatar-96.jpg 1x, /assets/img/avatar-192.jpg 2x" width="32" height="32" alt="" aria-hidden="true">
         <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
       </a>
 
@@ -62,10 +55,7 @@
     <aside class="sidebar" aria-label="Навигация панели">
       <div class="sidebar-brand">
         <a class="brand" href="/" aria-label="ahegaostars — на сайт">
-          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-            <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
-            <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="#ff9d3c"/>
-          </svg>
+          <img class="brand-mark" src="/assets/img/avatar-96.jpg" srcset="/assets/img/avatar-96.jpg 1x, /assets/img/avatar-192.jpg 2x" width="32" height="32" alt="" aria-hidden="true">
           <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
         </a>
       </div>
@@ -94,9 +84,7 @@
 
       <div class="sidebar-foot">
         <div class="side-user">
-          <span class="side-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2.2c.7 5.6 3.9 8.8 9.5 9.5-5.6.7-8.8 3.9-9.5 9.5-.7-5.6-3.9-8.8-9.5-9.5 5.6-.7 8.8-3.9 9.5-9.5Z"/></svg>
-          </span>
+          <img class="side-avatar" src="/assets/img/avatar-96.jpg" srcset="/assets/img/avatar-96.jpg 1x, /assets/img/avatar-192.jpg 2x" width="34" height="34" alt="" aria-hidden="true">
           <span class="side-user-text">
             <span class="side-user-name">Администратор</span>
             <span class="side-user-id">ID <span id="side-user-id">—</span></span>
@@ -116,10 +104,7 @@
     <main class="admin-main" id="main">
       <div class="mobile-top">
         <a class="brand" href="/admin?view=overview" data-nav="overview" aria-label="ahegaostars — панель управления">
-          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-            <rect width="64" height="64" rx="18" fill="rgba(255,157,60,0.12)" stroke="rgba(255,180,90,0.35)"/>
-            <path d="M32 10c1.6 13 8.4 19.8 21.4 21.4C40.4 33 33.6 39.8 32 52.8 30.4 39.8 23.6 33 10.6 31.4 23.6 29.8 30.4 23 32 10Z" fill="#ff9d3c"/>
-          </svg>
+          <img class="brand-mark" src="/assets/img/avatar-96.jpg" srcset="/assets/img/avatar-96.jpg 1x, /assets/img/avatar-192.jpg 2x" width="32" height="32" alt="" aria-hidden="true">
           <span class="brand-name">ahegao<span class="grad-text">stars</span></span>
         </a>
         <button type="button" class="icon-btn" id="logout-btn-mobile" aria-label="Выйти из панели">

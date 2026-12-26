@@ -353,7 +353,15 @@ table { border-collapse: collapse; border-spacing: 0; }
   letter-spacing: -0.01em;
   color: var(--text);
 }
-.brand-mark { width: 30px; height: 30px; flex: none; }
+.brand-mark {
+  width: 32px; height: 32px;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 190, 100, 0.42);
+  background: #120b06;
+  box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.65);
+}
 .brand-name { line-height: 1; }
 
 .header-nav {
@@ -518,15 +526,14 @@ table { border-collapse: collapse; border-spacing: 0; }
   border-bottom: 1px solid var(--border);
 }
 .chat-avatar {
-  display: grid;
-  place-items: center;
   width: 44px; height: 44px;
   flex: none;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 25%, #ffe0a3, #ff9a3c 55%, #d9540c);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 20px -8px rgba(255, 140, 40, 0.6);
+  object-fit: cover;
+  background: #1a120c;
+  border: 1px solid rgba(255, 190, 100, 0.5);
+  box-shadow: 0 8px 20px -8px rgba(255, 140, 40, 0.55);
 }
-.chat-avatar svg { width: 22px; height: 22px; color: #2a1404; }
 .chat-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .chat-name { font-weight: 600; font-size: 15.5px; line-height: 1.25; }
 .chat-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--accent-2); }
@@ -955,6 +962,7 @@ table { border-collapse: collapse; border-spacing: 0; }
   gap: 14px;
 }
 .feature-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -962,6 +970,8 @@ table { border-collapse: collapse; border-spacing: 0; }
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: linear-gradient(180deg, rgba(255, 240, 222, 0.05), rgba(255, 240, 222, 0.018));
+  overflow: hidden;
+  isolation: isolate;
   transition: transform 220ms var(--ease-out), border-color 220ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -995,27 +1005,33 @@ table { border-collapse: collapse; border-spacing: 0; }
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
-  transition: border-color 200ms ease, background-color 200ms ease;
+  transition: border-color 240ms ease, background-color 240ms ease, box-shadow 300ms var(--ease-out);
 }
-.faq-item[open] { border-color: var(--border-strong); background: rgba(255, 240, 222, 0.06); }
-.faq-item summary {
+.faq-item.is-open {
+  border-color: rgba(255, 190, 110, 0.34);
+  background: rgba(255, 240, 222, 0.06);
+  box-shadow: 0 18px 40px -28px rgba(0, 0, 0, 0.7);
+}
+.faq-q { margin: 0; font: inherit; }
+.faq-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  width: 100%;
   padding: 18px 20px;
-  cursor: pointer;
-  list-style: none;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
+  border: 0;
   border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: 600 16px/1.4 var(--font-body);
+  text-align: left;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  transition: color 200ms ease;
 }
-.faq-item summary::-webkit-details-marker { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  .faq-item summary:hover { color: var(--accent-2); }
+  .faq-trigger:hover { color: var(--accent-2); }
 }
 .faq-plus {
   display: grid;
@@ -1025,16 +1041,34 @@ table { border-collapse: collapse; border-spacing: 0; }
   border-radius: 50%;
   border: 1px solid var(--border-strong);
   color: var(--text-2);
-  transition: transform 220ms var(--ease-out), background-color 200ms ease, color 200ms ease;
+  transition: transform 380ms var(--ease-out), background-color 240ms ease, color 240ms ease, border-color 240ms ease;
 }
 .faq-plus svg { width: 14px; height: 14px; }
-.faq-item[open] .faq-plus { transform: rotate(45deg); background: var(--accent-soft); color: var(--accent-2); border-color: transparent; }
-.faq-answer { padding: 0 20px 18px; color: var(--text-2); font-size: 15px; line-height: 1.62; text-wrap: pretty; }
-@keyframes faqIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: none; }
+.faq-item.is-open .faq-plus { transform: rotate(135deg); background: var(--accent-soft); color: var(--accent-2); border-color: transparent; }
+/* плавное раскрытие/сворачивание: grid-template-rows 0fr ⇄ 1fr (работает в обе стороны) */
+.faq-answer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 440ms var(--ease-out);
 }
-.faq-item[open] .faq-answer { animation: faqIn 220ms var(--ease-out); }
+.faq-item.is-open .faq-answer { grid-template-rows: 1fr; }
+.faq-answer-inner { overflow: hidden; min-height: 0; }
+.faq-answer p {
+  margin: 0;
+  padding: 0 20px 18px;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.62;
+  text-wrap: pretty;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 200ms ease, transform 260ms var(--ease-out);
+}
+.faq-item.is-open .faq-answer p {
+  opacity: 1;
+  transform: none;
+  transition: opacity 300ms ease 90ms, transform 360ms var(--ease-out) 70ms;
+}
 
 @media (max-width: 900px) { .faq-layout { grid-template-columns: minmax(0, 1fr); } }
 
@@ -1281,15 +1315,12 @@ table { border-collapse: collapse; border-spacing: 0; }
   min-width: 0;
 }
 .side-avatar {
-  display: grid;
-  place-items: center;
   width: 34px; height: 34px;
   flex: none;
   border-radius: 50%;
-  background: linear-gradient(135deg, #ffc869, #ff8f2f);
-  color: var(--accent-ink);
-  font-weight: 700;
-  font-size: 14px;
+  object-fit: cover;
+  background: #1a120c;
+  border: 1px solid rgba(255, 190, 100, 0.42);
 }
 .side-user-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .side-user-name { font-size: 14px; font-weight: 600; }
@@ -2115,10 +2146,11 @@ dialog.dialog[open] { animation: dialogIn 220ms var(--ease-out); }
   z-index: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 166, 80, 0.16), transparent 65%);
+  background: radial-gradient(230px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 172, 88, 0.22), transparent 62%);
   opacity: 0;
-  transition: opacity 280ms ease;
+  transition: opacity 220ms ease;
 }
+.spotlight.is-lit::before { opacity: 1; }
 .spotlight > * { z-index: 1; }
 @media (hover: hover) and (pointer: fine) {
   .spotlight:hover::before { opacity: 1; }
@@ -2143,7 +2175,7 @@ dialog.dialog[open] { animation: dialogIn 220ms var(--ease-out); }
 /* логотип-звёздочка реагирует на наведение */
 .brand-mark { transition: transform 450ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
-  .brand:hover .brand-mark { transform: rotate(28deg) scale(1.06); }
+  .brand:hover .brand-mark { transform: scale(1.08); }
 }
 
 /* блик по основной кнопке при наведении */
@@ -2214,6 +2246,114 @@ tr.row-in { animation: rowFade 360ms var(--ease-out) both; animation-delay: calc
 @keyframes vtIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* --------------------------------------------------------------------------
+   Новогоднее настроение: гирлянда, снег, снежные шапки на карточках
+   -------------------------------------------------------------------------- */
+.garland {
+  position: absolute;
+  top: calc(var(--header-h) - 6px);
+  left: 0; right: 0;
+  height: 64px;
+  z-index: 3;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.garland canvas { display: block; width: 100%; height: 100%; }
+@media (max-width: 560px) {
+  .garland { top: calc(var(--header-h) - 8px); height: 58px; }
+}
+
+/* кнопка «выключить новогодние эффекты» — слева внизу */
+.winter-toggle {
+  position: fixed;
+  left: 18px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 56;
+  display: grid;
+  place-items: center;
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: rgba(21, 15, 10, 0.94);
+  color: #cfe6ff;
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), background-color 180ms ease, color 200ms ease, border-color 200ms ease;
+}
+.winter-toggle svg { width: 19px; height: 19px; }
+.winter-toggle .wi-off { display: none; }
+.winter-toggle[aria-pressed="false"] { color: var(--muted); }
+.winter-toggle[aria-pressed="false"] .wi-on { display: none; }
+.winter-toggle[aria-pressed="false"] .wi-off { display: block; }
+@media (hover: hover) and (pointer: fine) {
+  .winter-toggle:hover { background: #251a0d; color: #fff; }
+}
+.winter-toggle:active { transform: scale(0.93); }
+
+/* выключенные новогодние эффекты: прячем гирлянду, снег и шапки одним классом */
+html.winter-off .garland,
+html.winter-off .snow-layer,
+html.winter-off .snow-cap { display: none !important; }
+
+/* слой падающего снега поверх контента, но под шапкой и диалогами */
+.snow-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+
+/* снежная шапка, лежащая на верхней кромке карточки; её можно смахнуть пальцем/курсором */
+.snow-cap {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: var(--sc-left, 12px);
+  right: var(--sc-right, 14px);
+  height: var(--sc-h, 8px);
+  border-radius: 0 0 999px 999px / 0 0 12px 12px;
+  pointer-events: none;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f6ff 55%, #d5e4fa 100%);
+  box-shadow: 0 3px 8px -2px rgba(180, 212, 255, 0.4);
+  opacity: 0;
+  transform: translateY(-8px) scaleY(0.6);
+  transform-origin: 50% 0;
+  transition: opacity 500ms ease var(--sc-delay, 0ms),
+              transform 620ms var(--ease-out) var(--sc-delay, 0ms),
+              filter 380ms ease;
+}
+.snow-cap::before, .snow-cap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  background: linear-gradient(180deg, #ffffff, #eaf3ff);
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  box-shadow: 0 2px 5px -1px rgba(180, 212, 255, 0.35);
+}
+.snow-cap::before { left: 12%; width: 24%; height: 9px; }
+.snow-cap::after { left: 58%; width: 27%; height: 11px; }
+.snow-cap.v2::before { left: 30%; width: 20%; height: 11px; }
+.snow-cap.v2::after { left: 68%; width: 22%; height: 8px; }
+.snow-cap.is-on { opacity: 0.95; transform: translateY(0) scaleY(1); }
+.snow-cap.is-wiped {
+  opacity: 0 !important;
+  transform: translateY(12px) scaleY(0.3) !important;
+  filter: blur(2px);
+  transition: opacity 340ms ease, transform 400ms var(--ease-out), filter 300ms ease;
+}
+
+/* плавное закрытие диалогов в панели */
+@keyframes dialogOut {
+  to { opacity: 0; transform: scale(0.96) translateY(6px); }
+}
+dialog.dialog.is-closing { animation: dialogOut 170ms ease-in forwards; }
+dialog.dialog.is-closing::backdrop { opacity: 0; transition: opacity 170ms ease; }
+
+/* --------------------------------------------------------------------------
    Дополнения компонентов
    -------------------------------------------------------------------------- */
 .price-grid > .prices-error { grid-column: 1 / -1; }
@@ -2264,7 +2404,6 @@ tr.row-in { animation: rowFade 360ms var(--ease-out) both; animation-delay: calc
   .ticker-group { flex-wrap: wrap; gap: 8px 22px; padding-right: 0; }
   .ticker-group[aria-hidden="true"] { display: none; }
   .ticker-toggle { display: none; }
-  .spotlight::before { display: none; }
   .cta-card::before { display: none; }
   .btn-primary::after { display: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }

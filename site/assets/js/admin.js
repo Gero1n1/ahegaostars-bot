@@ -155,10 +155,27 @@
      ====================================================================== */
   let confirmResolver = null;
 
+  // плавное закрытие любого диалога (анимация 170мс, затем close())
+  function closeDialog(dlg) {
+    if (!dlg || !dlg.open || dlg.classList.contains('is-closing')) return;
+    if (!motionOK() || !dlg.animate) { dlg.classList.remove('is-closing'); dlg.close(); return; }
+    dlg.classList.add('is-closing');
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      dlg.classList.remove('is-closing');
+      if (dlg.open) dlg.close();
+    };
+    dlg.addEventListener('animationend', finish, { once: true });
+    window.setTimeout(finish, 280); // страховка, если animationend не придёт
+  }
+
   function askConfirm({ title, text, confirmLabel = 'Подтвердить', danger = false }) {
     return new Promise((resolve) => {
       const dlg = $('#confirm-dialog');
       if (!dlg || typeof dlg.showModal !== 'function') { resolve(window.confirm(`${title}\n\n${text}`)); return; }
+      if (dlg.open) { dlg.classList.remove('is-closing'); dlg.close(); }
       $('#confirm-title').textContent = title;
       $('#confirm-text').textContent = text;
       const ok = $('#confirm-ok');
@@ -174,7 +191,7 @@
     const resolve = confirmResolver;
     confirmResolver = null;
     const dlg = $('#confirm-dialog');
-    if (dlg && dlg.open) dlg.close();
+    if (dlg && dlg.open) closeDialog(dlg);
     resolve(value);
   }
 
@@ -847,7 +864,7 @@
       const res = await api(`/orders/${iid}/done`, { method: 'POST' });
       state.ordersById[iid] = res.order;
       const od = $('#order-dialog');
-      if (od && od.open) od.close();
+      if (od && od.open) closeDialog(od);
       toast(`Заказ #${iid} выдан — покупатель получил уведомление`, 'success');
       // обновляем данные с сервера: таблица и обзор перерисуются, только если что-то изменилось
       if (state.orders.data) {
@@ -1454,7 +1471,7 @@
       const closer = e.target.closest('[data-close-dialog]');
       if (closer) {
         const dlg = closer.closest('dialog');
-        if (dlg) dlg.close();
+        if (dlg) closeDialog(dlg);
         return;
       }
       const btn = e.target.closest('[data-action]');
@@ -1479,9 +1496,10 @@
       else if (form.id === 'pe-add-star') { e.preventDefault(); addStarPack(form); }
     });
 
-    // диалоги: клик по подложке закрывает
+    // диалоги: клик по подложке и Esc закрывают плавно, с анимацией
     $$('dialog.dialog').forEach((dlg) => {
-      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) closeDialog(dlg); });
+      dlg.addEventListener('cancel', (e) => { e.preventDefault(); closeDialog(dlg); });
     });
     const confirmDlg = $('#confirm-dialog');
     if (confirmDlg) confirmDlg.addEventListener('close', () => settleConfirm(false));

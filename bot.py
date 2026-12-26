@@ -99,13 +99,27 @@ class Form(StatesGroup):
     username = State()
 
 
+_http = None
+
+
+def http():
+    """Одна общая HTTP-сессия на процесс: keep-alive вместо нового TLS-соединения
+    на каждый запрос (Crypto Pay, TonAPI, self-ping) — ответы заметно быстрее."""
+    global _http
+    if _http is None or _http.closed:
+        _http = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=20),
+            connector=aiohttp.TCPConnector(limit=20, ttl_dns_cache=300,
+                                           keepalive_timeout=60))
+    return _http
+
+
 async def crypto(method, **params):
-    async with aiohttp.ClientSession() as s:
-        async with s.post(API + method, json=params, headers=H) as r:
-            data = await r.json()
-            if not data.get("ok"):
-                raise RuntimeError(data)
-            return data["result"]
+    async with http().post(API + method, json=params, headers=H) as r:
+        data = await r.json(content_type=None)
+        if not data.get("ok"):
+            raise RuntimeError(data)
+        return data["result"]
 
 
 def kb(*rows):
@@ -503,12 +517,14 @@ async def start(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data == "menu")
 async def menu(c: CallbackQuery, state: FSMContext):
+    await c.answer()
     await state.clear()
     await screen(c, "welcome", MENU_TEXT, menu_kb())
 
 
 @dp.callback_query(F.data.startswith("kind:"))
 async def kind(c: CallbackQuery, state: FSMContext):
+    await c.answer()
     await state.set_state(Form.username)
     r = await screen(
         c, "user",
@@ -527,6 +543,7 @@ async def self_(c: CallbackQuery, state: FSMContext):
     if not c.from_user.username:
         return await c.answer("У тебя нет юзернейма, введи его вручную",
                               show_alert=True)
+    await c.answer()
     target = "@" + c.from_user.username
     await state.update_data(target=target)
     await state.set_state(None)
@@ -569,16 +586,29 @@ async def buy(c: CallbackQuery, state: FSMContext):
     if p not in table:
         return await c.answer("Цены обновились, начни заново: /start",
                               show_alert=True)
+    # сразу гасим «часики» на кнопке — счёт создаётся следующим шагом
+    await c.answer()
     price = table[p]
     item = f"{p} ⭐" if k == "stars" else f"Premium {PREM_NAMES[p]}"
-    inv = await crypto("createInvoice", asset="TON", amount=str(price),
-                       description=f"{item} для {target}",
-                       payload=f"{c.from_user.id}:{k}:{p}", expires_in=3600)
+    try:
+        inv = await crypto("createInvoice", asset="TON", amount=str(price),
+                           description=f"{item} для {target}",
+                           payload=f"{c.from_user.id}:{k}:{p}",
+                           expires_in=3600)
+    except Exception as e:
+        print("createInvoice error:", repr(e))
+        await screen(c, "order",
+                     "⚠️ Не удалось создать счёт на оплату.\n"
+                     "Попробуй нажать пакет ещё раз через минуту.",
+                     kb([("⬅️ В меню", "menu")]))
+        return
     u = c.from_user
     uname = f"{u.full_name} (" + (f"@{u.username}" if u.username else "нет юзернейма") + ")"
-    db.execute("insert into orders values(?,?,?,?,?,?,?,?)",
-               (inv["invoice_id"], u.id, uname, item, target, price,
-                "new", int(time.time())))
+    db.execute(
+        "insert into orders(invoice_id, user_id, uname, item, target, price, "
+        "status, created) values(?,?,?,?,?,?,?,?)",
+        (inv["invoice_id"], u.id, uname, item, target, price,
+         "new", int(time.time())))
     db.commit()
     await screen(
         c, "order",
@@ -650,6 +680,7 @@ async def done(c: CallbackQuery):
 # ---------- профиль, история, лидерборд ----------
 @dp.callback_query(F.data == "profile")
 async def profile(c: CallbackQuery):
+    await c.answer()
     since = db.execute("select since from users where id=?",
                        (c.from_user.id,)).fetchone()
     cnt, total = db.execute(
@@ -668,6 +699,7 @@ async def profile(c: CallbackQuery):
 
 @dp.callback_query(F.data == "history")
 async def history(c: CallbackQuery):
+    await c.answer()
     rows = db.execute(
         "select item, target, price, status, created from orders "
         "where user_id=? and (status in ('paid','done') "
@@ -729,13 +761,12 @@ async def tonapi(path, params, ttl=20):
         for k in [k for k, v in tcache.items() if now - v[0] > 300]:
             tcache.pop(k, None)
     headers = {"Authorization": "Bearer " + TONAPI_KEY} if TONAPI_KEY else {}
-    async with aiohttp.ClientSession() as sess:
-        async with sess.get("https://tonapi.io" + path, params=params,
-                            headers=headers,
-                            timeout=aiohttp.ClientTimeout(total=15)) as r:
-            if r.status != 200:
-                raise RuntimeError(f"tonapi {r.status}")
-            data = await r.json()
+    async with http().get("https://tonapi.io" + path, params=params,
+                          headers=headers,
+                          timeout=aiohttp.ClientTimeout(total=15)) as r:
+        if r.status != 200:
+            raise RuntimeError(f"tonapi {r.status}")
+        data = await r.json(content_type=None)
     tcache[key] = (now, data)
     return data
 
@@ -946,6 +977,8 @@ async def chart(c: CallbackQuery):
         return await c.answer()
     if period not in CH_SPAN or cur not in CH_SIGN:
         return await c.answer()
+    # график строится пару секунд (TonAPI + отрисовка) — сразу убираем спиннер с кнопки
+    await c.answer("Загружаю график…")
     m = c.message
     try:
         img, pts, prices = await get_frame(period, cur)
@@ -966,9 +999,11 @@ async def chart(c: CallbackQuery):
             mid = sent.message_id
     except Exception as e:
         print("chart error:", repr(e))
-        return await c.answer("Не удалось получить график, попробуй позже",
-                              show_alert=True)
-    await c.answer()
+        try:
+            await m.answer("⚠️ Не удалось получить график, попробуй позже.")
+        except Exception:
+            pass
+        return
     key = (m.chat.id, mid)
     if can_live:
         token = object()
@@ -986,6 +1021,7 @@ def mask(uname):
 
 @dp.callback_query(F.data == "lb")
 async def lb_menu(c: CallbackQuery):
+    await c.answer()
     await screen(
         c, "lb", "🏆 <b>Лидерборд</b>\n\nВыбери период:",
         kb([("📅 Топ дня", "top:day"), ("📆 Топ недели", "top:week")],
@@ -995,6 +1031,7 @@ async def lb_menu(c: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("top:"))
 async def top(c: CallbackQuery):
+    await c.answer()
     period = c.data.split(":")[1]
     now = time.time()
     since = {"day": now - 86400, "week": now - 7 * 86400, "all": 0}[period]
@@ -1028,7 +1065,6 @@ async def top(c: CallbackQuery):
         kb([("📅 День", "top:day"), ("📆 Неделя", "top:week"),
             ("🏅 Всё время", "top:all")],
            [("⬅️ Назад", "lb")]))
-    await c.answer()
 
 
 async def web_ton_rate():
@@ -1076,10 +1112,10 @@ async def self_ping():
     await asyncio.sleep(45)
     while True:
         try:
-            async with aiohttp.ClientSession() as s:
-                async with s.get(url + "/health",
-                                 timeout=aiohttp.ClientTimeout(total=30)) as r:
-                    print("self-ping:", r.status, flush=True)
+            async with http().get(url + "/health",
+                                  timeout=aiohttp.ClientTimeout(total=30)) as r:
+                await r.read()
+                print("self-ping:", r.status, flush=True)
         except Exception as e:
             print("self-ping error:", repr(e), flush=True)
         await asyncio.sleep(480)

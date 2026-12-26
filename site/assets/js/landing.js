@@ -5,6 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
 
   /* ---------- шапка, прогресс прокрутки, кнопка «наверх» ---------- */
   const header = $('#site-header');
@@ -91,26 +92,156 @@
     }
   }
 
-  /* ---------- курсор: подсветка карточек и 3D-наклон макета чата ---------- */
-  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
-
-  let spotCard = null, spotX = 0, spotY = 0, spotRaf = 0;
-  document.addEventListener('pointermove', (e) => {
-    if (!finePointer.matches || reduceMotion.matches) return;
-    const card = e.target.closest ? e.target.closest('.spotlight') : null;
-    if (!card) return;
-    spotCard = card;
-    spotX = e.clientX;
-    spotY = e.clientY;
-    if (spotRaf) return;
-    spotRaf = requestAnimationFrame(() => {
-      spotRaf = 0;
-      if (!spotCard) return;
-      const rect = spotCard.getBoundingClientRect();
-      spotCard.style.setProperty('--mx', `${Math.round(spotX - rect.left)}px`);
-      spotCard.style.setProperty('--my', `${Math.round(spotY - rect.top)}px`);
+  /* ---------- FAQ: плавное раскрытие и сворачивание ---------- */
+  const faqList = $('#faq-list');
+  if (faqList) {
+    const triggers = $$('.faq-trigger', faqList);
+    const toggleFaq = (btn, force) => {
+      const item = btn.closest('.faq-item');
+      const open = typeof force === 'boolean' ? force : !item.classList.contains('is-open');
+      item.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    triggers.forEach((btn) => btn.addEventListener('click', () => toggleFaq(btn)));
+    // стрелки ↑/↓, Home/End — переключение между вопросами
+    faqList.addEventListener('keydown', (e) => {
+      const i = triggers.indexOf(document.activeElement);
+      if (i < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowDown') next = (i + 1) % triggers.length;
+      else if (e.key === 'ArrowUp') next = (i - 1 + triggers.length) % triggers.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = triggers.length - 1;
+      if (next >= 0) { e.preventDefault(); triggers[next].focus(); }
     });
+  }
+
+  /* ---------- инерционная прокрутка колесом (плавное «самолистание») ---------- */
+  function initSmoothScroll() {
+    if (reduceMotion.matches || !finePointer.matches) return;
+    const html = document.documentElement;
+    let target = window.scrollY;
+    let current = window.scrollY;
+    let rafId = 0;
+    let animating = false;
+    let appliedY = -1;
+
+    const maxY = () => Math.max(0, html.scrollHeight - window.innerHeight);
+    const clamp = (v) => Math.min(maxY(), Math.max(0, v));
+
+    function jump(y) {
+      // временно отключаем CSS smooth, чтобы каждый шаг анимации не сглаживался браузером
+      const prev = html.style.scrollBehavior;
+      html.style.scrollBehavior = 'auto';
+      window.scrollTo(0, y);
+      html.style.scrollBehavior = prev;
+    }
+    function tick() {
+      rafId = 0;
+      const diff = target - current;
+      if (Math.abs(diff) < 0.4) {
+        current = target;
+        appliedY = current;
+        jump(current);
+        animating = false;
+        return;
+      }
+      current += diff * 0.11;
+      appliedY = current;
+      jump(current);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.defaultPrevented) return;
+      if (e.target && e.target.closest && e.target.closest('dialog')) return;
+      e.preventDefault();
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 34;            // строки (Firefox)
+      else if (e.deltaMode === 2) dy *= window.innerHeight;
+      if (!animating) {
+        target = window.scrollY;
+        current = window.scrollY;
+        animating = true;
+      }
+      target = clamp(target + dy);
+      if (!rafId) rafId = requestAnimationFrame(tick);
+    }, { passive: false });
+
+    // листают не колесом (клавиши, скроллбар, якорь, тач) — подхватываем позицию
+    window.addEventListener('scroll', () => {
+      if (animating && Math.abs(window.scrollY - appliedY) <= 2) return;
+      target = window.scrollY;
+      current = window.scrollY;
+      animating = false;
+      appliedY = -1;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    }, { passive: true });
+    window.addEventListener('resize', () => {
+      if (!animating) { target = window.scrollY; current = window.scrollY; }
+      target = clamp(target);
+    }, { passive: true });
+  }
+  initSmoothScroll();
+
+  /* ---------- подсветка карточек: следует ровно за курсором или пальцем ---------- */
+  let litCard = null, litX = 0, litY = 0, litRaf = 0, litClearTimer = 0;
+
+  function applyLight() {
+    litRaf = 0;
+    const el = document.elementFromPoint(litX, litY);
+    const card = el && el.closest ? el.closest('.spotlight') : null;
+    if (card) {
+      window.clearTimeout(litClearTimer);
+      litClearTimer = 0;
+      if (litCard && litCard !== card) litCard.classList.remove('is-lit');
+      litCard = card;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${Math.round(litX - rect.left)}px`);
+      card.style.setProperty('--my', `${Math.round(litY - rect.top)}px`);
+      card.classList.add('is-lit');
+    } else if (litCard && !litClearTimer) {
+      litCard.classList.remove('is-lit');
+      litCard = null;
+    }
+  }
+  function queueLight(x, y) {
+    litX = x;
+    litY = y;
+    if (!litRaf) litRaf = requestAnimationFrame(applyLight);
+  }
+  function releaseLightSoon(delay) {
+    window.clearTimeout(litClearTimer);
+    litClearTimer = window.setTimeout(() => {
+      litClearTimer = 0;
+      if (litCard) litCard.classList.remove('is-lit');
+      litCard = null;
+    }, delay);
+  }
+
+  // мышь / перо
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    queueLight(e.clientX, e.clientY);
   }, { passive: true });
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') queueLight(e.clientX, e.clientY);
+  }, { passive: true });
+  document.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'pen') releaseLightSoon(260);
+  }, { passive: true });
+  // палец: ведём по экрану — подсветка едет за пальцем, отпустили — плавно гаснет
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    if (t) { window.clearTimeout(litClearTimer); litClearTimer = 0; queueLight(t.clientX, t.clientY); }
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    if (t) queueLight(t.clientX, t.clientY);
+  }, { passive: true });
+  document.addEventListener('touchend', () => releaseLightSoon(340), { passive: true });
+  document.addEventListener('touchcancel', () => releaseLightSoon(120), { passive: true });
+  document.documentElement.addEventListener('mouseleave', () => releaseLightSoon(80));
 
   const hero = $('.hero');
   const visual = $('.hero-visual');
@@ -557,6 +688,9 @@
       lastPrices.set(key, val);
       if (prev !== undefined && prev !== val) flashPrice(card);
     }
+
+    // на новые карточки — снежные шапки (winter.js)
+    if (window.Winter && window.Winter.decorate) window.Winter.decorate();
   }
 
   function showSkeletons() {
