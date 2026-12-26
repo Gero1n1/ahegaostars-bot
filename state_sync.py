@@ -164,6 +164,12 @@ async def run_sync(db):
         return
     _dirty = asyncio.Event()
     last = db.total_changes
+    # начальный снимок, чтобы файл в репозитории существовал сразу после старта
+    try:
+        await asyncio.to_thread(push_snapshot)
+        print(f"state: синхронизация с {STATE_REPO}/{STATE_PATH} активна")
+    except Exception as e:
+        print("state initial push error:", e)
     while True:
         try:
             await asyncio.wait_for(_dirty.wait(), timeout=60)
