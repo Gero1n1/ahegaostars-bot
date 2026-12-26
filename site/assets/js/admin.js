@@ -8,6 +8,12 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+  /* ---------- движение: единый хелпер, уважающий prefers-reduced-motion ---------- */
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motionOK = () => !reduceMotion.matches;
+  const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+  const anim = (el, frames, options) => (el && el.animate && motionOK() ? el.animate(frames, options) : null);
+
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
@@ -77,6 +83,8 @@
     waitingCount: 0,
     lastUpdated: null,
     refreshTimer: 0,
+    animView: null,
+    sig: { status: '', top: '', recent: '' },
   };
 
   /* ---------- токен ---------- */
@@ -212,6 +220,12 @@
          <button type="button" class="btn btn-primary btn-sm" data-action="done" data-id="${esc(o.invoice_id)}">Отметить выданным <span class="spinner btn-spinner" aria-hidden="true"></span></button>`
       : `<button type="button" class="btn btn-secondary btn-sm" data-close-dialog>Закрыть</button>`;
 
+    // поля внутри окна появляются каскадом
+    $$('#order-dialog-body .dl-item').forEach((el, i) => {
+      el.classList.add('dl-in');
+      el.style.setProperty('--di', String(Math.min(i, 8)));
+    });
+
     if (typeof dialog.showModal === 'function') dialog.showModal();
   }
 
@@ -277,6 +291,14 @@
     renderCurrentView();
   }
 
+  function moveSideThumb() {
+    const nav = $('#side-nav');
+    if (!nav) return;
+    const links = $$('.side-link', nav);
+    const idx = Math.max(0, links.findIndex((a) => a.dataset.nav === state.view));
+    nav.style.setProperty('--side-index', String(idx));
+  }
+
   function renderCurrentView() {
     const meta = VIEW_META[state.view] || VIEW_META.overview;
     document.title = `${meta.title} — ahegaostars`;
@@ -286,11 +308,22 @@
       if (a.dataset.nav === state.view) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
+    moveSideThumb();
     ['overview', 'orders', 'users', 'prices'].forEach((v) => {
       const sec = document.getElementById('view-' + v);
       if (sec) sec.hidden = v !== state.view;
     });
     window.scrollTo({ top: 0 });
+
+    // плавное появление раздела при переключении вкладок
+    const activeSection = document.getElementById('view-' + state.view);
+    if (activeSection && state.animView !== state.view) {
+      state.animView = state.view;
+      anim(activeSection, [
+        { opacity: 0, transform: 'translateY(10px)' },
+        { opacity: 1, transform: 'none' },
+      ], { duration: 300, easing: EASE_OUT });
+    }
 
     if (state.view === 'overview') {
       if (state.overview) { renderOverview(state.overview); loadOverview({ silent: true }); }
@@ -327,6 +360,10 @@
   }
 
   function renderOverviewError(message) {
+    state.sig.status = '';
+    state.sig.top = '';
+    state.sig.recent = '';
+    chart.sig = null;
     $('#kpi-grid').innerHTML = `<div style="grid-column: 1 / -1">${errorState(message, 'retry-overview')}</div>`;
     $('#status-panel').innerHTML = '<h2 class="panel-title">Статусы заказов</h2>';
     $('#top-panel').innerHTML = '<h2 class="panel-title">Топ товаров</h2>';
@@ -362,7 +399,7 @@
     return d;
   }
 
-  const chart = { hover: -1, layout: null };
+  const chart = { hover: -1, layout: null, sig: null };
 
   function renderChart() {
     const wrap = $('#chart-wrap');
@@ -373,6 +410,12 @@
     if (!n) return;
     const width = Math.max(300, Math.floor(wrap.clientWidth));
     const height = Math.max(240, Math.floor(wrap.clientHeight || 268));
+    // не перерисовываем график, если данные и размер не изменились (автообновление не дёргает анимацию)
+    const dataSig = `${state.chartDays}|${series.map((d) => `${d.revenue}:${d.count}`).join(',')}`;
+    const fullSig = `${dataSig}|${width}x${height}`;
+    if (chart.sig === fullSig) return;
+    const dataChanged = chart.sig === null || !chart.sig.startsWith(dataSig + '|');
+    chart.sig = fullSig;
     const pad = { l: 48, r: 14, t: 16, b: 30 };
     const plotW = Math.max(20, width - pad.l - pad.r);
     const plotH = Math.max(20, height - pad.t - pad.b);
@@ -412,17 +455,36 @@
         <linearGradient id="rev-stroke" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#ff8a2a"/></linearGradient>
       </defs>
       ${grid}${xlabels}
-      <path d="${area}" fill="url(#rev-fill)"/>
-      <path d="${line}" fill="none" stroke="url(#rev-stroke)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="rev-area" d="${area}" fill="url(#rev-fill)"/>
+      <path class="rev-line" d="${line}" fill="none" stroke="url(#rev-stroke)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
       <line id="chart-cross" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + plotH}" stroke="rgba(255,232,205,0.3)" stroke-width="1" stroke-dasharray="3 4" opacity="0"/>
       <circle id="chart-glow" r="15" cx="0" cy="0" fill="rgba(255,157,60,0.2)" opacity="0"/>
       <circle id="chart-dot" r="5.5" cx="0" cy="0" fill="#ffb347" stroke="#1c0e02" stroke-width="3" opacity="0"/>
     </svg>
     <div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>`;
 
+    // линия выручки «рисуется» слева направо, заливка проявляется чуть позже
+    if (dataChanged) {
+      const lineEl = wrap.querySelector('.rev-line');
+      const areaEl = wrap.querySelector('.rev-area');
+      if (lineEl && lineEl.getTotalLength) {
+        const len = lineEl.getTotalLength();
+        anim(lineEl, [
+          { strokeDasharray: `${len} ${len}`, strokeDashoffset: len },
+          { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 },
+        ], { duration: 850, easing: EASE_OUT });
+      }
+      anim(areaEl, [{ opacity: 0 }, { opacity: 1 }], { duration: 480, delay: 230, easing: 'ease-out', fill: 'backwards' });
+    }
+
     chart.layout = { wrap, series, X, Y, pad, plotW, plotH, width, height, tip: $('#chart-tooltip', wrap) };
     if (chart.hover >= n) chart.hover = n - 1;
-    if (chart.hover >= 0) drawChartHover(chart.hover);
+    if (chart.hover >= 0) {
+      // после перерисовки DOM точка и тултип пересозданы — возвращаем их в актуальное состояние
+      const keep = chart.hover;
+      drawChartHover(null);
+      drawChartHover(keep);
+    }
   }
 
   function drawChartHover(index) {
@@ -444,9 +506,14 @@
     const pt = L.series[index];
     const x = L.X(index);
     const y = L.Y(Number(pt.revenue) || 0);
-    cross.setAttribute('x1', x.toFixed(1)); cross.setAttribute('x2', x.toFixed(1)); cross.setAttribute('opacity', '1');
-    dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1)); dot.setAttribute('opacity', '1');
-    glow.setAttribute('cx', x.toFixed(1)); glow.setAttribute('cy', y.toFixed(1)); glow.setAttribute('opacity', '1');
+    // позиционируем через transform — точка и перекрестие плавно скользят между днями (CSS transition)
+    cross.style.transform = `translateX(${x.toFixed(1)}px)`;
+    const dotTransform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    dot.style.transform = dotTransform;
+    glow.style.transform = dotTransform;
+    cross.setAttribute('opacity', '1');
+    dot.setAttribute('opacity', '1');
+    glow.setAttribute('opacity', '1');
     tip.innerHTML = `<div class="ct-date">${esc(dLong.format(parseDay(pt.date)))}</div>
       <div class="ct-value">${esc(fmtTon.format(Number(pt.revenue) || 0))} TON</div>
       <div class="ct-count">${esc(pluralOrders(pt.count))}</div>`;
@@ -473,34 +540,73 @@
     if (idx !== chart.hover) drawChartHover(idx);
   }
 
-  function renderOverview(d) {
-    const kpis = [
+  /* ---------- KPI: карточки создаются один раз, значения плавно «догоняют» новые ---------- */
+  const kpiPrev = {};
+  const kpiRaf = {};
+
+  function animateKpiValue(key, el, to, digits) {
+    const target = Number(to) || 0;
+    const format = digits === 'ton' ? (v) => fmtTon.format(v) : (v) => fmtInt.format(Math.round(v));
+    const hasPrev = Object.prototype.hasOwnProperty.call(kpiPrev, key);
+    const from = hasPrev ? kpiPrev[key] : target;
+    kpiPrev[key] = target;
+    if (kpiRaf[key]) { cancelAnimationFrame(kpiRaf[key]); kpiRaf[key] = 0; }
+    if (!motionOK() || !hasPrev || Math.abs(target - from) < 1e-9) {
+      el.textContent = format(target);
+      return;
+    }
+    const t0 = performance.now();
+    const tick = (now) => {
+      const p = Math.max(0, Math.min(1, (now - t0) / 650));
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = format(from + (target - from) * eased);
+      if (p < 1) kpiRaf[key] = requestAnimationFrame(tick);
+      else { kpiRaf[key] = 0; el.textContent = format(target); }
+    };
+    kpiRaf[key] = requestAnimationFrame(tick);
+  }
+
+  function renderKpis(d) {
+    const defs = [
       {
-        label: 'Выручка всего', icon: I.wallet, accent: true,
-        value: `${esc(fmtTon.format(d.revenue_total))} <small>TON</small>`,
+        key: 'revenue', label: 'Выручка всего', icon: I.wallet, accent: true, raw: d.revenue_total, digits: 'ton',
         sub: `за 24 ч <strong class="${d.revenue_24h > 0 ? 'up' : ''}">+${esc(fmtTon.format(d.revenue_24h))} TON</strong> · за 7 дней +${esc(fmtTon.format(d.revenue_7d))} TON`,
       },
       {
-        label: 'Оплачено заказов', icon: I.receipt,
-        value: fmtInt.format(d.paid_count),
+        key: 'paid', label: 'Оплачено заказов', icon: I.receipt, raw: d.paid_count, digits: 'int',
         sub: `выдано <strong>${fmtInt.format(d.done_count)}</strong> · ждут выдачи <strong>${fmtInt.format(d.waiting_count)}</strong>`,
       },
       {
-        label: 'Средний чек', icon: I.trend,
-        value: `${esc(fmtTon.format(d.avg_check))} <small>TON</small>`,
+        key: 'avg', label: 'Средний чек', icon: I.trend, raw: d.avg_check, digits: 'ton',
         sub: `конверсия счетов в оплату <strong>${esc(fmt1.format(d.conversion))}%</strong>`,
       },
       {
-        label: 'Пользователи', icon: I.users,
-        value: fmtInt.format(d.users),
+        key: 'users', label: 'Пользователи', icon: I.users, raw: d.users, digits: 'int',
         sub: `счетов всего <strong>${fmtInt.format(d.all_orders)}</strong> · не оплачено <strong>${fmtInt.format(d.new_count)}</strong>`,
       },
     ];
-    $('#kpi-grid').innerHTML = kpis.map((k) => `<article class="kpi-card${k.accent ? ' is-accent' : ''}">
-      <span class="kpi-label">${k.icon}${esc(k.label)}</span>
-      <span class="kpi-value">${k.value}</span>
-      <span class="kpi-sub">${k.sub}</span>
-    </article>`).join('');
+    const grid = $('#kpi-grid');
+    if (!grid.querySelector('.kpi-card[data-kpi]')) {
+      grid.innerHTML = defs.map((k, i) => `<article class="kpi-card${k.accent ? ' is-accent' : ''} kpi-in" data-kpi="${k.key}" style="--i: ${i}">
+        <span class="kpi-label">${k.icon}${esc(k.label)}</span>
+        <span class="kpi-value"><span data-kpi-val>0</span>${k.digits === 'ton' ? '<small>TON</small>' : ''}</span>
+        <span class="kpi-sub" data-kpi-sub></span>
+      </article>`).join('');
+    }
+    for (const k of defs) {
+      const card = grid.querySelector(`.kpi-card[data-kpi="${k.key}"]`);
+      if (!card) continue;
+      const sub = card.querySelector('[data-kpi-sub]');
+      if (sub.dataset.sig !== k.sub) {
+        sub.dataset.sig = k.sub;
+        sub.innerHTML = k.sub;
+      }
+      animateKpiValue(k.key, card.querySelector('[data-kpi-val]'), k.raw, k.digits);
+    }
+  }
+
+  function renderOverview(d) {
+    renderKpis(d);
 
     const total = d.all_orders || 0;
     const parts = [
@@ -508,34 +614,53 @@
       { name: 'Оплачено · ждём выдачи', count: d.waiting_count, cls: 'seg-paid', dot: '#86c8ff' },
       { name: 'Ждут оплаты', count: d.new_count, cls: 'seg-new', dot: 'rgba(255, 232, 205, 0.3)' },
     ];
-    const pct = (c) => (total ? `${fmt1.format((c / total) * 100)}%` : '0%');
-    $('#status-panel').innerHTML = `<div class="panel-head" style="margin-bottom: 14px"><h2 class="panel-title">Статусы заказов</h2><span class="panel-meta">${esc(pluralOrders(total))}</span></div>` +
-      (total
-        ? `<div class="status-bar" role="img" aria-label="${esc(parts.map((p) => `${p.name}: ${p.count}`).join(', '))}">${parts.filter((p) => p.count > 0).map((p) => `<span class="status-seg ${p.cls}" style="flex: ${p.count} 1 0"></span>`).join('')}</div>
-           <div class="legend">${parts.map((p) => `<div class="legend-row"><span class="legend-dot" style="background: ${p.dot}" aria-hidden="true"></span><span class="legend-name">${esc(p.name)}</span><span class="legend-val">${fmtInt.format(p.count)}<span class="legend-pct">${pct(p.count)}</span></span></div>`).join('')}</div>`
-        : '<p class="empty-text" style="padding: 10px 0">Заказов пока нет — статистика появится после первых продаж.</p>');
+    const statusSig = JSON.stringify([d.done_count, d.waiting_count, d.new_count, total]);
+    if (state.sig.status !== statusSig) {
+      state.sig.status = statusSig;
+      const pct = (c) => (total ? `${fmt1.format((c / total) * 100)}%` : '0%');
+      $('#status-panel').innerHTML = `<div class="panel-head" style="margin-bottom: 14px"><h2 class="panel-title">Статусы заказов</h2><span class="panel-meta">${esc(pluralOrders(total))}</span></div>` +
+        (total
+          ? `<div class="status-bar" role="img" aria-label="${esc(parts.map((p) => `${p.name}: ${p.count}`).join(', '))}">${parts.filter((p) => p.count > 0).map((p) => `<span class="status-seg ${p.cls}" style="flex: ${p.count} 1 0"></span>`).join('')}</div>
+             <div class="legend">${parts.map((p) => `<div class="legend-row"><span class="legend-dot" style="background: ${p.dot}" aria-hidden="true"></span><span class="legend-name">${esc(p.name)}</span><span class="legend-val">${fmtInt.format(p.count)}<span class="legend-pct">${pct(p.count)}</span></span></div>`).join('')}</div>`
+          : '<p class="empty-text" style="padding: 10px 0">Заказов пока нет — статистика появится после первых продаж.</p>');
+      // сегменты полосы статусов «наполняются» слева направо
+      $$('#status-panel .status-seg').forEach((seg, i) => {
+        anim(seg, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+          { duration: 560, delay: 70 + i * 70, easing: EASE_OUT, fill: 'backwards' });
+      });
+    }
 
     const topItems = d.top_items || [];
-    const maxRev = Math.max(0, ...topItems.map((t) => t.revenue));
-    $('#top-panel').innerHTML = '<div class="panel-head" style="margin-bottom: 14px"><h2 class="panel-title">Топ товаров</h2><span class="panel-meta">по выручке</span></div>' +
-      (topItems.length
-        ? `<div class="top-list">${topItems.map((t) => `<div class="top-row">
-            <div class="top-line"><span class="top-name">${esc(t.item)}</span><span class="top-meta"><strong>${esc(fmtTon.format(t.revenue))} TON</strong> · ${esc(pluralOrders(t.count))}</span></div>
-            <div class="top-bar"><div class="top-fill" style="width: ${maxRev > 0 ? Math.max(4, Math.round((t.revenue / maxRev) * 100)) : 0}%"></div></div>
-          </div>`).join('')}</div>`
-        : '<p class="empty-text" style="padding: 10px 0">Оплаченных заказов ещё нет — топ появится после первых продаж.</p>');
+    const topSig = JSON.stringify(topItems);
+    if (state.sig.top !== topSig) {
+      state.sig.top = topSig;
+      const maxRev = Math.max(0, ...topItems.map((t) => t.revenue));
+      $('#top-panel').innerHTML = '<div class="panel-head" style="margin-bottom: 14px"><h2 class="panel-title">Топ товаров</h2><span class="panel-meta">по выручке</span></div>' +
+        (topItems.length
+          ? `<div class="top-list">${topItems.map((t) => `<div class="top-row">
+              <div class="top-line"><span class="top-name">${esc(t.item)}</span><span class="top-meta"><strong>${esc(fmtTon.format(t.revenue))} TON</strong> · ${esc(pluralOrders(t.count))}</span></div>
+              <div class="top-bar"><div class="top-fill" style="width: ${maxRev > 0 ? Math.max(4, Math.round((t.revenue / maxRev) * 100)) : 0}%"></div></div>
+            </div>`).join('')}</div>`
+          : '<p class="empty-text" style="padding: 10px 0">Оплаченных заказов ещё нет — топ появится после первых продаж.</p>');
+      // полоски топ-товаров выезжают слева
+      $$('#top-panel .top-fill').forEach((bar, i) => {
+        anim(bar, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
+          { duration: 620, delay: 90 + i * 60, easing: EASE_OUT, fill: 'backwards' });
+      });
+    }
 
     const recent = d.recent || [];
-    recent.forEach((it) => { state.ordersById[it.invoice_id] = it; });
-    $('#recent-orders').innerHTML = recent.length
-      ? ordersTableHtml(recent) + ordersCardsHtml(recent)
-      : emptyState(I.receipt, 'Заказов пока нет', 'Как только кто-то создаст счёт в боте, он появится здесь.');
+    const recentSig = JSON.stringify(recent);
+    if (state.sig.recent !== recentSig) {
+      state.sig.recent = recentSig;
+      recent.forEach((it) => { state.ordersById[it.invoice_id] = it; });
+      $('#recent-orders').innerHTML = recent.length
+        ? ordersTableHtml(recent, true) + ordersCardsHtml(recent, true)
+        : emptyState(I.receipt, 'Заказов пока нет', 'Как только кто-то создаст счёт в боте, он появится здесь.');
+    }
 
     updateWaitingBadge(d.waiting_count);
-    if (state.view === 'overview') {
-      chart.hover = -1;
-      renderChart();
-    }
+    if (state.view === 'overview') renderChart();
   }
 
   async function loadOverview({ silent = false } = {}) {
@@ -558,10 +683,20 @@
   }
 
   function updateWaitingBadge(n) {
-    state.waitingCount = Number(n) || 0;
+    const value = Number(n) || 0;
+    const changed = value !== state.waitingCount;
+    state.waitingCount = value;
     $$('[data-count="waiting"]').forEach((el) => {
-      el.textContent = fmtInt.format(state.waitingCount);
-      el.hidden = !state.waitingCount;
+      el.textContent = fmtInt.format(value);
+      el.hidden = !value;
+      // счётчик «ждут выдачи» подпрыгивает, когда появляется новый оплаченный заказ
+      if (changed && value > 0) {
+        anim(el, [
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.5)' },
+          { transform: 'scale(1)' },
+        ], { duration: 520, easing: EASE_OUT });
+      }
     });
   }
 
@@ -575,15 +710,15 @@
     return `<div class="error-box" role="alert">${I.warning}<span>${esc(message)}</span><button type="button" class="btn btn-secondary btn-sm" data-action="${esc(retryAction)}">Повторить</button></div>`;
   }
 
-  function ordersTableHtml(items) {
+  function ordersTableHtml(items, animated = false) {
     return `<div class="table-scroll"><table class="data-table">
       <thead><tr>
         <th scope="col">Заказ</th><th scope="col">Товар</th><th scope="col">Получатель</th><th scope="col">Покупатель</th>
         <th scope="col" class="cell-right">Сумма</th><th scope="col">Статус</th><th scope="col" class="cell-right"><span class="sr-only">Действия</span></th>
       </tr></thead>
-      <tbody>${items.map((o) => {
+      <tbody>${items.map((o, i) => {
         const st = statusInfo(o);
-        return `<tr>
+        return `<tr${animated ? ` class="row-in" style="--ri: ${Math.min(i, 12)}"` : ''}>
           <td><span class="cell-main mono">#${esc(o.invoice_id)}</span><span class="cell-sub">${esc(dTime.format(tsDate(o.created)))}</span></td>
           <td><span class="cell-main">${esc(o.item)}</span></td>
           <td><span class="cell-main cell-truncate" title="${esc(o.target)}">${esc(o.target)}</span></td>
@@ -599,10 +734,10 @@
     </table></div>`;
   }
 
-  function ordersCardsHtml(items) {
-    return `<div class="order-cards">${items.map((o) => {
+  function ordersCardsHtml(items, animated = false) {
+    return `<div class="order-cards">${items.map((o, i) => {
       const st = statusInfo(o);
-      return `<article class="order-card">
+      return `<article class="order-card${animated ? ' row-in' : ''}"${animated ? ` style="--ri: ${Math.min(i, 10)}"` : ''}>
         <div class="order-card-top">
           <div>
             <div class="order-card-title">${esc(o.item)}</div>
@@ -655,7 +790,8 @@
       return;
     }
     d.items.forEach((it) => { state.ordersById[it.invoice_id] = it; });
-    content.innerHTML = ordersTableHtml(d.items) + ordersCardsHtml(d.items);
+    content.innerHTML = ordersTableHtml(d.items, true) + ordersCardsHtml(d.items, true);
+    content.querySelectorAll('.order-cards .order-card').forEach((el, i) => { el.style.setProperty('--ri', String(Math.min(i, 10))); });
     const from = (d.page - 1) * d.limit + 1;
     const to = Math.min(d.total, d.page * d.limit);
     $('#orders-page-info').textContent = `Показано ${fmtInt.format(from)}–${fmtInt.format(to)} из ${fmtInt.format(d.total)}`;
@@ -680,7 +816,12 @@
       updateUpdatedAt();
       updateWaitingBadge(data.counts.paid);
       if (state.view === 'orders') {
-        renderOrders();
+        // перерисовываем таблицу только когда данные реально изменились
+        const sig = JSON.stringify([data.items, data.counts, data.page, data.pages, data.total, data.limit]);
+        if (sig !== o.sig) {
+          o.sig = sig;
+          renderOrders();
+        }
         syncUrl(false);
       }
     } catch (err) {
@@ -704,20 +845,16 @@
     setOrderBusy(iid, true);
     try {
       const res = await api(`/orders/${iid}/done`, { method: 'POST' });
-      const updated = res.order;
-      state.ordersById[iid] = updated;
-      const lists = [state.orders.data && state.orders.data.items, state.overview && state.overview.recent].filter(Boolean);
-      for (const list of lists) {
-        for (const it of list) if (it.invoice_id === iid) Object.assign(it, updated);
-      }
+      state.ordersById[iid] = res.order;
       const od = $('#order-dialog');
       if (od && od.open) od.close();
       toast(`Заказ #${iid} выдан — покупатель получил уведомление`, 'success');
-      if (state.view === 'orders') {
-        renderOrders();
-        loadOrders({ silent: true });
+      // обновляем данные с сервера: таблица и обзор перерисуются, только если что-то изменилось
+      if (state.orders.data) {
+        state.orders.sig = null;
+        await loadOrders({ silent: true });
       }
-      loadOverview({ silent: true });
+      await loadOverview({ silent: true });
       return true;
     } catch (err) {
       if (err.unauthorized) { handleUnauthorized(err.message); return false; }
@@ -754,7 +891,7 @@
         <th scope="col">Пользователь</th><th scope="col">Имя в Telegram</th>
         <th scope="col" class="cell-right">Заказов</th><th scope="col" class="cell-right">Сумма</th><th scope="col">Последний заказ</th>
       </tr></thead>
-      <tbody>${items.map((u) => `<tr>
+      <tbody>${items.map((u, i) => `<tr class="row-in" style="--ri: ${Math.min(i, 12)}">
         <td><div class="user-cell">
           <span class="user-avatar" aria-hidden="true">${esc(initials(u.uname))}</span>
           <div><span class="cell-main mono">ID ${esc(u.id)}</span><span class="cell-sub">с ${esc(u.since || '—')}</span></div>
@@ -768,7 +905,7 @@
   }
 
   function userCardsHtml(items) {
-    return `<div class="order-cards">${items.map((u) => `<article class="order-card">
+    return `<div class="order-cards">${items.map((u, i) => `<article class="order-card row-in" style="--ri: ${Math.min(i, 10)}">
       <div class="order-card-top">
         <div class="user-cell">
           <span class="user-avatar" aria-hidden="true">${esc(initials(u.uname))}</span>
@@ -829,7 +966,11 @@
       state.lastUpdated = new Date();
       updateUpdatedAt();
       if (state.view === 'users') {
-        renderUsers();
+        const sig = JSON.stringify([data.items, data.page, data.pages, data.total, data.limit]);
+        if (sig !== u.sig) {
+          u.sig = sig;
+          renderUsers();
+        }
         syncUrl(false);
       }
     } catch (err) {
@@ -1001,6 +1142,11 @@
     }
     if (!ok) {
       toast('Проверь выделенные поля — в них ошибки', 'error');
+      // лёгкое «покачивание» строк с ошибками, чтобы их было легко найти
+      $$('.pe-row.is-invalid').forEach((row) => anim(row, [
+        { transform: 'translateX(0)' }, { transform: 'translateX(-4px)' },
+        { transform: 'translateX(4px)' }, { transform: 'translateX(0)' },
+      ], { duration: 260, easing: 'ease-out' }));
       if (firstBad) firstBad.focus();
       return;
     }
@@ -1108,6 +1254,8 @@
     const it = d && d[kind] && d[kind][idx];
     if (!it) return;
     if (kind === 'stars' && d.stars.length <= 1) return;
+    const existing = document.querySelector(`.pe-row[data-row="${kind}-${idx}"]`);
+    if (existing && existing.classList.contains('is-leaving')) return;
     const label = kind === 'stars' ? `${it.pack} ⭐` : `Premium ${PREM_WORD[it.pack] || it.pack}`;
     const ok = await askConfirm({
       title: 'Удалить пакет?',
@@ -1116,8 +1264,18 @@
       danger: true,
     });
     if (!ok) return;
-    d[kind].splice(idx, 1);
-    renderPricesEditor();
+    const finish = () => { d[kind].splice(idx, 1); renderPricesEditor(); };
+    if (existing && existing.animate && motionOK()) {
+      // строка плавно уезжает перед удалением
+      existing.classList.add('is-leaving');
+      const a = existing.animate(
+        [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(14px)' }],
+        { duration: 180, easing: 'ease-out', fill: 'forwards' }
+      );
+      a.onfinish = finish;
+    } else {
+      finish();
+    }
   }
 
   /* ======================================================================

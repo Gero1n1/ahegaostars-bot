@@ -6,21 +6,60 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  /* ---------- шапка ---------- */
+  /* ---------- шапка, прогресс прокрутки, кнопка «наверх» ---------- */
   const header = $('#site-header');
-  let headerTick = false;
+  const progressEl = $('#scroll-progress');
+  const toTopBtn = $('#to-top');
+  let toTopVisible = false;
+  let scrollTick = false;
+
   function onScroll() {
-    if (headerTick) return;
-    headerTick = true;
+    if (scrollTick) return;
+    scrollTick = true;
     requestAnimationFrame(() => {
-      header.classList.toggle('is-scrolled', window.scrollY > 12);
-      headerTick = false;
+      const y = window.scrollY || 0;
+      header.classList.toggle('is-scrolled', y > 12);
+      if (progressEl) {
+        const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        progressEl.style.transform = `scaleX(${Math.min(1, Math.max(0, y / max)).toFixed(4)})`;
+      }
+      if (toTopBtn) {
+        const show = y > 640;
+        if (show !== toTopVisible) {
+          toTopVisible = show;
+          toTopBtn.classList.toggle('is-visible', show);
+          toTopBtn.toggleAttribute('inert', !show);
+          toTopBtn.setAttribute('aria-hidden', show ? 'false' : 'true');
+          toTopBtn.tabIndex = show ? 0 : -1;
+        }
+      }
+      scrollTick = false;
     });
   }
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
   onScroll();
 
+  if (toTopBtn) {
+    toTopBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+      // после прокрутки кнопка скрывается — переводим фокус на логотип, чтобы он не потерялся
+      const brand = $('.site-header .brand');
+      if (brand) brand.focus({ preventScroll: true });
+    });
+  }
+
   /* ---------- появление секций при скролле ---------- */
+  $$('.feature-card').forEach((el) => el.classList.add('spotlight'));
+  // каскад для карточек в сетках: каждая следующая появляется чуть позже
+  ['.steps', '.features-grid'].forEach((sel) => {
+    const grid = $(sel);
+    if (!grid) return;
+    $$(':scope > .reveal', grid).forEach((el, i) => {
+      el.style.setProperty('--reveal-delay', `${Math.min(i, 7) * 65}ms`);
+    });
+  });
+
   const revealEls = $$('.reveal');
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver((entries) => {
@@ -34,6 +73,107 @@
     revealEls.forEach((el) => io.observe(el));
   } else {
     revealEls.forEach((el) => el.classList.add('is-in'));
+  }
+
+  /* ---------- бегущая строка: пауза/запуск + остановка вне экрана ---------- */
+  const ticker = $('#ticker');
+  const tickerToggle = $('#ticker-toggle');
+  if (ticker && tickerToggle) {
+    tickerToggle.addEventListener('click', () => {
+      const paused = ticker.classList.toggle('is-paused');
+      tickerToggle.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      tickerToggle.setAttribute('aria-label', paused ? 'Запустить бегущую строку' : 'Остановить бегущую строку');
+    });
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((entries) => {
+        ticker.classList.toggle('is-offscreen', !entries[0].isIntersecting);
+      }, { threshold: 0.01 }).observe(ticker);
+    }
+  }
+
+  /* ---------- курсор: подсветка карточек и 3D-наклон макета чата ---------- */
+  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+  let spotCard = null, spotX = 0, spotY = 0, spotRaf = 0;
+  document.addEventListener('pointermove', (e) => {
+    if (!finePointer.matches || reduceMotion.matches) return;
+    const card = e.target.closest ? e.target.closest('.spotlight') : null;
+    if (!card) return;
+    spotCard = card;
+    spotX = e.clientX;
+    spotY = e.clientY;
+    if (spotRaf) return;
+    spotRaf = requestAnimationFrame(() => {
+      spotRaf = 0;
+      if (!spotCard) return;
+      const rect = spotCard.getBoundingClientRect();
+      spotCard.style.setProperty('--mx', `${Math.round(spotX - rect.left)}px`);
+      spotCard.style.setProperty('--my', `${Math.round(spotY - rect.top)}px`);
+    });
+  }, { passive: true });
+
+  const hero = $('.hero');
+  const visual = $('.hero-visual');
+  const chatCard = visual && visual.querySelector('.chat-card');
+  if (hero && visual && chatCard) {
+    const chip1 = visual.querySelector('.float-chip-1');
+    const chip2 = visual.querySelector('.float-chip-2');
+    let tx = 0, ty = 0, cx = 0, cy = 0, tiltRaf = 0, active = false;
+
+    const applyTilt = () => {
+      chatCard.style.transform = `perspective(900px) rotateX(${(-cy * 4).toFixed(2)}deg) rotateY(${(cx * 5.5).toFixed(2)}deg) rotate(1.2deg) translate3d(${(cx * 6).toFixed(1)}px, ${(cy * 4).toFixed(1)}px, 0)`;
+      if (chip1) chip1.style.translate = `${(-cx * 8).toFixed(1)}px ${(-cy * 6).toFixed(1)}px`;
+      if (chip2) chip2.style.translate = `${(cx * 6).toFixed(1)}px ${(-cy * 5).toFixed(1)}px`;
+    };
+    const resetTilt = () => {
+      chatCard.style.transform = '';
+      if (chip1) chip1.style.translate = '';
+      if (chip2) chip2.style.translate = '';
+    };
+    const tiltStep = () => {
+      const k = active ? 0.14 : 0.24; // возврат к нейтрали — чуть быстрее
+      cx += (tx - cx) * k;
+      cy += (ty - cy) * k;
+      const near = Math.abs(tx - cx) < 0.003 && Math.abs(ty - cy) < 0.003;
+      if (near) { cx = tx; cy = ty; }
+      if (near && !active && tx === 0 && ty === 0) {
+        tiltRaf = 0;
+        resetTilt();
+        return;
+      }
+      applyTilt();
+      if (near) { tiltRaf = 0; return; }
+      tiltRaf = requestAnimationFrame(tiltStep);
+    };
+    const kickTilt = () => {
+      if (tiltRaf || reduceMotion.matches || !finePointer.matches) return;
+      tiltRaf = requestAnimationFrame(tiltStep);
+    };
+
+    hero.addEventListener('pointermove', (e) => {
+      if (!finePointer.matches || reduceMotion.matches) return;
+      const rect = hero.getBoundingClientRect();
+      tx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.56) * 2));
+      ty = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
+      active = true;
+      kickTilt();
+    }, { passive: true });
+    hero.addEventListener('pointerleave', () => {
+      if (!active && cx === 0 && cy === 0) return;
+      active = false;
+      tx = 0;
+      ty = 0;
+      if (reduceMotion.matches || !finePointer.matches) { cx = 0; cy = 0; tiltRaf = 0; resetTilt(); return; }
+      kickTilt();
+    });
+    const onTiltMotionChange = () => {
+      if (reduceMotion.matches) {
+        cancelAnimationFrame(tiltRaf);
+        tiltRaf = 0; cx = 0; cy = 0; tx = 0; ty = 0; active = false;
+        resetTilt();
+      }
+    };
+    if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', onTiltMotionChange);
   }
 
   /* ---------- shader-градиент в hero (идея из shadergradient, WebGL без зависимостей) ---------- */
@@ -148,6 +288,20 @@
     let onScreen = true;
     let lastTime = 5.0;
 
+    // Адаптивное качество: градиент мягкий, поэтому рисуем его в уменьшенном разрешении
+    // и не чаще 30 к/с. Если устройство не успевает — снижаем разрешение и частоту
+    // (анимация остаётся, просто становится легче).
+    const QUALITY = [
+      { scale: 0.42, fps: 30 },
+      { scale: 0.32, fps: 24 },
+      { scale: 0.24, fps: 18 },
+    ];
+    // на устройствах с небольшим числом ядер сразу стартуем с облегчённого качества
+    let qLevel = (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0;
+    let frameEma = 33;
+    let samples = 0;
+    let lastPaint = 0;
+
     function paint(t) {
       lastTime = t;
       gl.uniform1f(U('uTime'), t);
@@ -155,14 +309,32 @@
     }
     function loop(now) {
       if (!running) return;
-      paint(5.0 + (now - t0) / 1000);
       raf = requestAnimationFrame(loop);
+      const q = QUALITY[qLevel];
+      const minGap = 1000 / q.fps;
+      const gap = now - lastPaint;
+      if (lastPaint && gap < minGap - 1.5) return;
+      if (lastPaint) {
+        frameEma = frameEma * 0.8 + gap * 0.2;
+        samples += 1;
+        if (samples >= 8) {
+          samples = 0;
+          const budget = Math.max(minGap * 1.5, 46);
+          if (frameEma > budget && qLevel < QUALITY.length - 1) {
+            qLevel += 1;
+            frameEma = 1000 / QUALITY[qLevel].fps;
+            resize();
+          }
+        }
+      }
+      lastPaint = now;
+      paint(5.0 + (now - t0) / 1000);
     }
     function resize() {
+      const q = QUALITY[qLevel];
       const rect = canvas.getBoundingClientRect();
-      // рисуем в половинном разрешении: градиент мягкий, GPU почти не нагружается
-      const w = Math.max(2, Math.round(rect.width * 0.5));
-      const h = Math.max(2, Math.round(rect.height * 0.5));
+      const w = Math.max(2, Math.round(rect.width * q.scale));
+      const h = Math.max(2, Math.round(rect.height * q.scale));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -174,6 +346,9 @@
     function start() {
       if (running || !onScreen || document.hidden || reduceMotion.matches) return;
       running = true;
+      lastPaint = 0;
+      frameEma = 1000 / QUALITY[qLevel].fps;
+      samples = 0;
       raf = requestAnimationFrame(loop);
     }
     function stop() {
@@ -227,13 +402,26 @@
   /* ---------- табы «Звёзды / Premium» ---------- */
   const tabsWrap = $('#prices-tabs');
   const tabs = [$('#tab-stars'), $('#tab-prem')];
+  function animateCards(panel) {
+    if (!panel || reduceMotion.matches) return;
+    $$('.price-card', panel).forEach((card, i) => {
+      if (!card.animate) return;
+      card.animate(
+        [{ opacity: 0, transform: 'translateY(14px) scale(0.97)' }, { opacity: 1, transform: 'none' }],
+        { duration: 420, delay: Math.min(i, 9) * 42, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'backwards' }
+      );
+    });
+  }
+
   function selectTab(index) {
     tabs.forEach((tab, i) => {
       const on = i === index;
+      const wasSelected = tab.getAttribute('aria-selected') === 'true';
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
       tab.tabIndex = on ? 0 : -1;
       const panel = document.getElementById(tab.getAttribute('aria-controls'));
       if (panel) panel.hidden = !on;
+      if (on && !wasSelected) animateCards(panel);
     });
     tabsWrap.style.setProperty('--seg-index', String(index));
   }
@@ -268,7 +456,7 @@
     const packNum = Number(it.pack);
     const per = it.price / packNum;
     const label = `Купить ${fmtInt.format(packNum)} звёзд за ${fmtTon.format(it.price)} TON — откроется бот в Telegram`;
-    return `<a class="price-card${best ? ' is-best' : ''}" href="${esc(botUrl)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
+    return `<a class="price-card spotlight${best ? ' is-best' : ''}" data-price-key="stars:${esc(it.pack)}" data-price-value="${esc(it.price)}" href="${esc(botUrl)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
       ${best ? '<span class="price-best">Выгоднее всего</span>' : ''}
       <span class="price-top"><span class="price-amount">${esc(fmtInt.format(packNum))}</span><span class="price-unit" aria-hidden="true">⭐</span></span>
       <span class="price-value">${esc(fmtTon.format(it.price))} <small>TON</small></span>
@@ -282,7 +470,7 @@
     const word = PREM_WORD[it.pack] || `${it.pack} мес.`;
     const perMonth = months ? it.price / months : it.price;
     const label = `Купить Telegram Premium на ${word} за ${fmtTon.format(it.price)} TON — откроется бот в Telegram`;
-    return `<a class="price-card price-card-prem" href="${esc(botUrl)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
+    return `<a class="price-card price-card-prem spotlight" data-price-key="prem:${esc(it.pack)}" data-price-value="${esc(it.price)}" href="${esc(botUrl)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
       <span class="price-top"><span class="price-amount">${esc(word)}</span></span>
       <span class="price-value">${esc(fmtTon.format(it.price))} <small>TON</small></span>
       <span class="price-sub">≈ ${esc(fmtMonth.format(perMonth))} TON в месяц</span>
@@ -290,13 +478,47 @@
     </a>`;
   }
 
+  /* ---------- счётчики в hero: плавно добегают до нового значения ---------- */
+  function animateCount(el, to) {
+    const from = Number(el.dataset.value || 0);
+    const target = Math.max(0, Number(to) || 0);
+    el.dataset.value = String(target);
+    if (reduceMotion.matches || from === target || !window.requestAnimationFrame) {
+      el.textContent = fmtInt.format(target);
+      return;
+    }
+    const t0 = performance.now();
+    const tick = (now) => {
+      // rAF-метка кадра может быть чуть раньше t0 — зажимаем прогресс в [0, 1]
+      const p = Math.max(0, Math.min(1, (now - t0) / 1000));
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmtInt.format(Math.round(from + (target - from) * eased));
+      if (p < 1) requestAnimationFrame(tick);
+      else el.textContent = fmtInt.format(target);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /* ---------- если цена изменилась после автообновления — мягко подсвечиваем ---------- */
+  const lastPrices = new Map();
+  function flashPrice(card) {
+    if (reduceMotion.matches) return;
+    const value = card.querySelector('.price-value');
+    if (value && value.animate) {
+      value.animate(
+        [{ transform: 'scale(1.12)', opacity: 0.55 }, { transform: 'none', opacity: 1 }],
+        { duration: 540, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+      );
+    }
+  }
+
   function renderSite(data) {
     botUrl = data.bot_url || botUrl;
 
     const done = Number(data.stats && data.stats.done) || 0;
     const users = Number(data.stats && data.stats.users) || 0;
-    $$('[data-stat="done"]').forEach((el) => { el.textContent = fmtInt.format(done); });
-    $$('[data-stat="users"]').forEach((el) => { el.textContent = fmtInt.format(users); });
+    $$('[data-stat="done"]').forEach((el) => animateCount(el, done));
+    $$('[data-stat="users"]').forEach((el) => animateCount(el, users));
     $$('[data-support]').forEach((a) => { if (data.support_url) a.href = data.support_url; });
 
     const ton = data.ton || null;
@@ -326,6 +548,15 @@
     premGrid.innerHTML = prem.length
       ? prem.map(premCard).join('')
       : priceError('Пакеты Premium пока недоступны. Загляни в бота чуть позже.');
+
+    // подсветка карточек, у которых цена изменилась с прошлого обновления
+    for (const card of $$('.price-card[data-price-key]')) {
+      const key = card.dataset.priceKey;
+      const val = card.dataset.priceValue;
+      const prev = lastPrices.get(key);
+      lastPrices.set(key, val);
+      if (prev !== undefined && prev !== val) flashPrice(card);
+    }
   }
 
   function showSkeletons() {

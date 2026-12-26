@@ -10,9 +10,11 @@
 /panel (HMAC-подпись от BOT_TOKEN, срок действия 90 дней).
 """
 import base64
+import gzip
 import hashlib
 import hmac
 import json
+import mimetypes
 import os
 import time
 import traceback
@@ -275,6 +277,25 @@ def _int(value, default, lo, hi):
 
 
 @web.middleware
+async def _gzip_mw(request, handler):
+    """Сжимает JSON/HTML-ответы (кроме уже сжатой статики) — меньше трафика на слабой сети."""
+    response = await handler(request)
+    if (isinstance(response, web.Response) and response.body
+            and len(response.body) > 300
+            and "Content-Encoding" not in response.headers
+            and response.headers.get("Content-Type", "").startswith(_GZIP_TYPES)
+            and "gzip" in request.headers.get("Accept-Encoding", "").lower()):
+        compressed = gzip.compress(response.body, compresslevel=6)
+        if len(compressed) < len(response.body):
+            response.body = compressed
+            response.headers["Content-Encoding"] = "gzip"
+            response.headers["Content-Length"] = str(len(compressed))
+            if "Vary" not in response.headers:
+                response.headers["Vary"] = "Accept-Encoding"
+    return response
+
+
+@web.middleware
 async def _errors_mw(request, handler):
     try:
         return await handler(request)
@@ -298,9 +319,64 @@ async def _auth_mw(request, handler):
     return await handler(request)
 
 
-def _file(path, cache="no-cache"):
-    resp = web.FileResponse(path, headers={"Cache-Control": cache})
+# ---------- статика: кэш в памяти, gzip и ETag (быстрая загрузка даже на слабой сети) ----------
+_MIME = {
+    ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+    ".woff2": "font/woff2", ".json": "application/json",
+    ".png": "image/png", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8",
+}
+_GZIP_TYPES = ("text/", "application/json", "application/javascript", "image/svg+xml")
+_STATIC_CACHE = {}
+
+
+def _static_entry(path):
+    st = os.stat(path)
+    hit = _STATIC_CACHE.get(path)
+    if hit and hit["mtime"] == st.st_mtime_ns and hit["size"] == st.st_size:
+        return hit
+    with open(path, "rb") as f:
+        raw = f.read()
+    ext = os.path.splitext(path)[1].lower()
+    ctype = _MIME.get(ext) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+    compressible = ctype.startswith(_GZIP_TYPES)
+    gz = gzip.compress(raw, compresslevel=6) if compressible and len(raw) > 600 else None
+    entry = {"mtime": st.st_mtime_ns, "size": st.st_size, "raw": raw, "gz": gz,
+             "ctype": ctype, "compressible": compressible,
+             "etag": '"' + hashlib.md5(raw).hexdigest() + '"'}
+    _STATIC_CACHE[path] = entry
+    return entry
+
+
+def _static_response(request, path, cache_control):
+    entry = _static_entry(path)
+    headers = {
+        "Cache-Control": cache_control,
+        "ETag": entry["etag"],
+        "Vary": "Accept-Encoding",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.headers.get("If-None-Match") == entry["etag"]:
+        return web.Response(status=304, headers=headers)
+    use_gz = bool(entry["gz"]) and "gzip" in request.headers.get("Accept-Encoding", "").lower()
+    if use_gz:
+        headers["Content-Encoding"] = "gzip"
+    resp = web.Response(body=entry["gz"] if use_gz else entry["raw"], headers=headers)
+    resp.headers["Content-Type"] = entry["ctype"]
     return resp
+
+
+async def _asset(request):
+    rel = request.match_info.get("path", "")
+    full = os.path.realpath(os.path.join(ASSETS_DIR, rel))
+    if not full.startswith(os.path.realpath(ASSETS_DIR) + os.sep) or not os.path.isfile(full):
+        raise web.HTTPNotFound()
+    ext = os.path.splitext(full)[1].lower()
+    if ext in (".woff2", ".svg", ".png", ".ico"):
+        cache = "public, max-age=31536000, immutable"
+    else:
+        cache = "public, max-age=60, must-revalidate"
+    return _static_response(request, full, cache)
 
 
 async def _health(request):
@@ -308,11 +384,13 @@ async def _health(request):
 
 
 async def _index(request):
-    return _file(os.path.join(SITE_DIR, "index.html"))
+    return _static_response(request, os.path.join(SITE_DIR, "index.html"),
+                            "no-cache")
 
 
 async def _admin_page(request):
-    return _file(os.path.join(SITE_DIR, "admin.html"))
+    return _static_response(request, os.path.join(SITE_DIR, "admin.html"),
+                            "no-cache")
 
 
 async def _robots(request):
@@ -321,8 +399,8 @@ async def _robots(request):
 
 
 async def _favicon(request):
-    return _file(os.path.join(ASSETS_DIR, "favicon.svg"),
-                 cache="public, max-age=86400")
+    return _static_response(request, os.path.join(ASSETS_DIR, "favicon.svg"),
+                            "public, max-age=86400")
 
 
 async def _api_site(request):
@@ -426,7 +504,7 @@ async def _api_prices_put(request):
 def create_app(ctx):
     """ctx: db, admin_id, secret, reload_prices(), mark_done(iid),
     support_url, ton_rate() (опционально), bot_username (опционально)."""
-    app = web.Application(middlewares=[_errors_mw, _auth_mw])
+    app = web.Application(middlewares=[_gzip_mw, _errors_mw, _auth_mw])
     app["ctx"] = ctx
     app.router.add_get("/health", _health)
     app.router.add_get("/", _index)
@@ -442,5 +520,5 @@ def create_app(ctx):
     app.router.add_get("/api/admin/users", _api_users)
     app.router.add_get("/api/admin/prices", _api_prices_get)
     app.router.add_put("/api/admin/prices", _api_prices_put)
-    app.router.add_static("/assets/", ASSETS_DIR, name="assets")
+    app.router.add_get("/assets/{path:.*}", _asset)
     return app
