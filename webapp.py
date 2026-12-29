@@ -16,6 +16,7 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 import time
 import traceback
 from datetime import datetime, timedelta
@@ -27,7 +28,7 @@ ASSETS_DIR = os.path.join(SITE_DIR, "assets")
 TOKEN_TTL = 90 * 86400
 PREM_NAMES = {"3": "3 месяца", "6": "6 месяцев", "12": "1 год"}
 ORDER_COLS = ("invoice_id, user_id, uname, item, target, price, status, "
-              "created, paid_at, done_at")
+              "created, paid_at, done_at, currency, donation_id")
 
 
 # ---------- токены доступа в панель ----------
@@ -62,14 +63,31 @@ def check_token(token: str, admin_id: int, secret: str) -> bool:
 # ---------- данные ----------
 def _order_dict(row, now):
     (iid, uid, uname, item, target, price, status, created,
-     paid_at, done_at) = row
+     paid_at, done_at, currency, donation_id) = row
+    currency = (currency or "TON").upper()
+    # счёт Crypto Pay живёт 1 час, рублёвый заказ DonationAlerts ждём сутки
+    ttl = 86400 if currency == "RUB" else 3600
     return {
         "invoice_id": iid, "user_id": uid, "uname": uname, "item": item,
         "target": target, "price": float(price), "status": status,
         "created": created, "paid_at": paid_at, "done_at": done_at,
-        # счёт Crypto Pay живёт 1 час
-        "expired": status == "new" and created + 3600 <= now,
+        "currency": currency, "donation_id": donation_id,
+        "expired": status == "new" and created + ttl <= now,
     }
+
+
+def _rub_prices(db):
+    stars, prem = [], []
+    for kind, pack, price in db.execute(
+            "select kind, pack, price from prices_rub "
+            "order by cast(pack as integer)"):
+        if kind == "stars":
+            stars.append({"pack": pack, "price": float(price)})
+        else:
+            prem.append({"pack": pack, "price": float(price),
+                         "name": PREM_NAMES.get(pack, pack)})
+    prem.sort(key=lambda x: int(x["pack"]))
+    return {"stars": stars, "prem": prem}
 
 
 def _prices_payload(db):
@@ -83,7 +101,7 @@ def _prices_payload(db):
             prem.append({"pack": pack, "price": float(price),
                          "name": PREM_NAMES.get(pack, pack)})
     prem.sort(key=lambda x: int(x["pack"]))
-    return {"stars": stars, "prem": prem}
+    return {"stars": stars, "prem": prem, "rub": _rub_prices(db)}
 
 
 def _status_counts(db):
@@ -98,28 +116,38 @@ def _status_counts(db):
 
 def _overview(db, now):
     paid = "status in ('paid','done')"
+    ton_expr = "coalesce(currency,'TON')='TON'"
+    rub_expr = "currency='RUB'"
 
     def one(sql, args=()):
         row = db.execute(sql, args).fetchone()
         return row[0] if row else 0
 
-    revenue_total = float(one(f"select coalesce(sum(price),0) from orders "
-                              f"where {paid}") or 0)
+    def cur_rev(expr, since):
+        rev, cnt = db.execute(
+            f"select coalesce(sum(price),0), count(*) from orders "
+            f"where {paid} and {expr} and created>?", (since,)).fetchone()
+        return float(rev or 0), int(cnt or 0)
+
+    # выручка, количество и средний чек — отдельно по валютам (TON и ₽)
+    totals = {}
+    for cur, expr in (("TON", ton_expr), ("RUB", rub_expr)):
+        all_rev, all_cnt = cur_rev(expr, 0)
+        rev24, cnt24 = cur_rev(expr, now - 86400)
+        rev7, cnt7 = cur_rev(expr, now - 7 * 86400)
+        totals[cur] = {
+            "revenue_total": round(all_rev, 4), "paid_count": all_cnt,
+            "avg_check": round(all_rev / all_cnt, 4) if all_cnt else 0.0,
+            "revenue_24h": round(rev24, 4), "orders_24h": cnt24,
+            "revenue_7d": round(rev7, 4), "orders_7d": cnt7,
+        }
+
     paid_count = one(f"select count(*) from orders where {paid}") or 0
     done_count = one("select count(*) from orders where status='done'") or 0
     waiting_count = one("select count(*) from orders "
                         "where status='paid'") or 0
     counts = _status_counts(db)
     users = one("select count(*) from users") or 0
-    rev24 = float(one(f"select coalesce(sum(price),0) from orders "
-                      f"where {paid} and created>?", (now - 86400,)) or 0)
-    rev7 = float(one(f"select coalesce(sum(price),0) from orders "
-                     f"where {paid} and created>?", (now - 7 * 86400,)) or 0)
-    cnt24 = one(f"select count(*) from orders where {paid} and created>?",
-                (now - 86400,)) or 0
-    cnt7 = one(f"select count(*) from orders where {paid} and created>?",
-               (now - 7 * 86400,)) or 0
-    avg_check = revenue_total / paid_count if paid_count else 0.0
     conversion = round(paid_count / counts["all"] * 100, 1) if counts["all"] else 0.0
 
     # выручка по дням за 30 дней (в локальном времени сервера)
@@ -129,33 +157,39 @@ def _overview(db, now):
     start_ts = int(datetime.combine(start_day, datetime.min.time()).timestamp())
     rows = db.execute(
         f"select date(created,'unixepoch','localtime') d, count(*), "
-        f"coalesce(sum(price),0) from orders where {paid} and created>=? "
-        f"group by d", (start_ts,)).fetchall()
-    by_day = {r[0]: (r[1], float(r[2])) for r in rows}
+        f"coalesce(sum(case when {ton_expr} then price end),0), "
+        f"coalesce(sum(case when {rub_expr} then price end),0) "
+        f"from orders where {paid} and created>=? group by d",
+        (start_ts,)).fetchall()
+    by_day = {r[0]: (r[1], float(r[2] or 0), float(r[3] or 0)) for r in rows}
     series = []
     for i in range(days):
         d = start_day + timedelta(days=i)
-        c, rev = by_day.get(d.isoformat(), (0, 0.0))
+        c, rev, rev_rub = by_day.get(d.isoformat(), (0, 0.0, 0.0))
         series.append({"date": d.isoformat(), "count": c,
-                       "revenue": round(rev, 4)})
+                       "revenue": round(rev, 4),
+                       "revenue_rub": round(rev_rub, 4)})
 
-    top = [{"item": r[0], "count": r[1], "revenue": round(float(r[2]), 4)}
+    top = [{"item": r[0], "currency": r[1], "count": r[2],
+            "revenue": round(float(r[3]), 4)}
            for r in db.execute(
-               f"select item, count(*), coalesce(sum(price),0) from orders "
-               f"where {paid} group by item order by 3 desc, 2 desc limit 6")]
+               f"select item, case when {rub_expr} then 'RUB' else 'TON' end cur, "
+               f"count(*), coalesce(sum(price),0) from orders where {paid} "
+               f"group by item, cur order by 4 desc, 3 desc limit 14")]
     recent = [_order_dict(r, now) for r in db.execute(
         f"select {ORDER_COLS} from orders order by created desc, "
         f"invoice_id desc limit 8")]
+    ton = totals["TON"]
     return {
-        "revenue_total": round(revenue_total, 4),
-        "paid_count": paid_count, "done_count": done_count,
-        "waiting_count": waiting_count, "new_count": counts["new"],
-        "all_orders": counts["all"], "users": users,
-        "revenue_24h": round(rev24, 4), "revenue_7d": round(rev7, 4),
-        "orders_24h": cnt24, "orders_7d": cnt7,
-        "avg_check": round(avg_check, 4), "conversion": conversion,
-        "series": series, "top_items": top, "recent": recent,
-        "now": now,
+        # поля TON оставлены для совместимости
+        "revenue_total": ton["revenue_total"], "paid_count": paid_count,
+        "done_count": done_count, "waiting_count": waiting_count,
+        "new_count": counts["new"], "all_orders": counts["all"], "users": users,
+        "revenue_24h": ton["revenue_24h"], "revenue_7d": ton["revenue_7d"],
+        "orders_24h": ton["orders_24h"], "orders_7d": ton["orders_7d"],
+        "avg_check": ton["avg_check"], "conversion": conversion,
+        "totals": totals,
+        "series": series, "top_items": top, "recent": recent, "now": now,
     }
 
 
@@ -200,14 +234,20 @@ def _users_payload(db, q, page, limit):
             (select count(*) from orders o where o.user_id=u.id
              and o.status in ('paid','done')) as paid_cnt,
             (select coalesce(sum(o.price),0) from orders o
-             where o.user_id=u.id and o.status in ('paid','done')) as spent,
+             where o.user_id=u.id and o.status in ('paid','done')
+             and coalesce(o.currency,'TON')='TON') as spent,
+            (select coalesce(sum(o.price),0) from orders o
+             where o.user_id=u.id and o.status in ('paid','done')
+             and o.currency='RUB') as spent_rub,
             (select max(o.created) from orders o where o.user_id=u.id)
               as last_order
             from users u{where}
-            order by spent desc, u.id asc limit ? offset ?""",
+            order by spent desc, spent_rub desc, u.id asc
+            limit ? offset ?""",
         (*args, limit, (page - 1) * limit)).fetchall()
     items = [{"id": r[0], "since": r[1], "uname": r[2], "paid_count": r[3],
-              "spent": round(float(r[4]), 4), "last_order": r[5]}
+              "spent": round(float(r[4]), 4), "spent_rub": round(float(r[5]), 4),
+              "last_order": r[6]}
              for r in rows]
     return {"items": items, "total": total, "page": page, "pages": pages,
             "limit": limit}
@@ -486,20 +526,58 @@ async def _api_prices_put(request):
         body = await request.json()
     except Exception:
         return _json({"error": "Некорректный JSON"}, 400)
+    currency = str(body.get("currency", "TON") if isinstance(body, dict) else "TON").upper()
+    if currency not in ("TON", "RUB"):
+        return _json({"error": "Валюта должна быть TON или RUB"}, 400)
     try:
         stars, prem = _validate_prices(body)
     except ValueError as e:
         return _json({"error": str(e)}, 400)
+    table = "prices" if currency == "TON" else "prices_rub"
     try:
-        db.execute("delete from prices")
-        db.executemany("insert into prices values('stars',?,?)", stars)
-        db.executemany("insert into prices values('prem',?,?)", prem)
+        db.execute(f"delete from {table}")
+        db.executemany(f"insert into {table} values('stars',?,?)", stars)
+        db.executemany(f"insert into {table} values('prem',?,?)", prem)
         db.commit()
     except Exception:
         db.rollback()
         raise
     ctx.reload_prices()
-    return _json({"ok": True, "prices": _prices_payload(db)})
+    return _json({"ok": True, "currency": currency, "prices": _prices_payload(db)})
+
+
+async def _api_da_status(request):
+    ctx = request.app["ctx"]
+    fn = getattr(ctx, "da_status", None)
+    if fn is None:
+        return _json({"configured": False, "ok": False,
+                      "error": "DonationAlerts не подключён"})
+    try:
+        return _json(await fn())
+    except Exception as e:
+        return _json({"configured": True, "ok": False,
+                      "error": str(e)[:200]})
+
+
+async def _api_da_put(request):
+    """Сохраняет ссылку на страницу доната DonationAlerts."""
+    ctx = request.app["ctx"]
+    db = ctx.db
+    try:
+        body = await request.json()
+    except Exception:
+        return _json({"error": "Некорректный JSON"}, 400)
+    url = str((body or {}).get("page_url") or "").strip() if isinstance(body, dict) else ""
+    if url:
+        if not re.match(r"^https?://(www\.)?donationalerts\.com/r/[A-Za-z0-9_.\-]+/?$", url):
+            return _json({"error": "Ссылка должна быть вида "
+                                   "https://www.donationalerts.com/r/твой_ник"}, 400)
+        url = url.rstrip("/")
+    db.execute("insert or replace into da_state values('page_url', ?)", (url,))
+    db.commit()
+    fn = getattr(ctx, "da_status", None)
+    data = await fn() if fn else {"configured": False, "ok": False}
+    return _json({"ok": True, "da": data})
 
 
 def create_app(ctx):
@@ -521,5 +599,7 @@ def create_app(ctx):
     app.router.add_get("/api/admin/users", _api_users)
     app.router.add_get("/api/admin/prices", _api_prices_get)
     app.router.add_put("/api/admin/prices", _api_prices_put)
+    app.router.add_get("/api/admin/da", _api_da_status)
+    app.router.add_put("/api/admin/da", _api_da_put)
     app.router.add_get("/assets/{path:.*}", _asset)
     return app

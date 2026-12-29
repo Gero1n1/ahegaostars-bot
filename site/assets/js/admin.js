@@ -57,6 +57,11 @@
     const w = f === 'one' ? 'заказ' : f === 'few' ? 'заказа' : 'заказов';
     return `${fmtInt.format(n)} ${w}`;
   }
+  const money = (v, cur) => (String(cur || 'TON').toUpperCase() === 'RUB'
+    ? `${fmtTon.format(v)} ₽` : `${fmtTon.format(v)} TON`);
+  const curUnit = (cur) => (cur === 'RUB' ? '₽' : 'TON');
+  const payMethod = (cur) => (String(cur || 'TON').toUpperCase() === 'RUB'
+    ? 'DonationAlerts (рубли)' : 'Crypto Bot (TON)');
 
   /* ======================================================================
      Состояние
@@ -76,10 +81,19 @@
     overview: null,
     overviewLoading: false,
     chartDays: 14,
+    overviewCurrency: 'TON',
     orders: { status: 'all', q: '', page: 1, data: null, seq: 0 },
     users: { q: '', page: 1, data: null, seq: 0 },
     ordersById: {},
-    prices: { original: null, draft: null, loaded: false, loading: false, saving: false },
+    prices: {
+      cur: 'TON',
+      data: {
+        TON: { original: null, draft: null, loaded: false },
+        RUB: { original: null, draft: null, loaded: false },
+      },
+      loading: false, saving: false,
+    },
+    da: null,
     waitingCount: 0,
     lastUpdated: null,
     refreshTimer: 0,
@@ -222,9 +236,13 @@
 
     $('#order-dialog-body').innerHTML = `<div class="dl-grid">
       ${item('Товар', esc(o.item))}
-      ${item('Сумма', `${esc(fmtTon.format(o.price))} TON`)}
+      ${item('Сумма', esc(money(o.price, o.currency)))}
+      ${item('Способ оплаты', esc(payMethod(o.currency)))}
+      ${item('Оплата', esc(o.currency === 'RUB'
+        ? (o.donation_id ? `Донат DonationAlerts #${o.donation_id}` : 'Ждём донат DonationAlerts')
+        : 'Счёт Crypto Pay'))}
       ${copyLine('Получатель', o.target)}
-      ${copyLine('Номер счёта', o.invoice_id)}
+      ${copyLine('Номер заказа', o.invoice_id)}
       ${item('Покупатель', esc(o.uname || '—'), true)}
       ${item('ID покупателя', esc(o.user_id))}
       ${item('Создан', esc(dFull.format(tsDate(o.created))))}
@@ -354,6 +372,7 @@
       if (state.users.data) { renderUsers(); loadUsers({ silent: true }); }
       else loadUsers();
     } else if (state.view === 'prices') {
+      selectPriceCurrency(state.prices.cur);
       loadPrices();
     }
   }
@@ -425,10 +444,14 @@
     const series = data.slice(-state.chartDays);
     const n = series.length;
     if (!n) return;
+    const cur = state.overviewCurrency || 'TON';
+    const field = cur === 'RUB' ? 'revenue_rub' : 'revenue';
+    const legend = $('#chart-legend-text');
+    if (legend) legend.textContent = `Выручка по оплаченным и выданным заказам, ${curUnit(cur)}`;
     const width = Math.max(300, Math.floor(wrap.clientWidth));
     const height = Math.max(240, Math.floor(wrap.clientHeight || 268));
     // не перерисовываем график, если данные и размер не изменились (автообновление не дёргает анимацию)
-    const dataSig = `${state.chartDays}|${series.map((d) => `${d.revenue}:${d.count}`).join(',')}`;
+    const dataSig = `${state.chartDays}|${cur}|${series.map((d) => `${d.revenue}:${d.revenue_rub}:${d.count}`).join(',')}`;
     const fullSig = `${dataSig}|${width}x${height}`;
     if (chart.sig === fullSig) return;
     const dataChanged = chart.sig === null || !chart.sig.startsWith(dataSig + '|');
@@ -436,7 +459,7 @@
     const pad = { l: 48, r: 14, t: 16, b: 30 };
     const plotW = Math.max(20, width - pad.l - pad.r);
     const plotH = Math.max(20, height - pad.t - pad.b);
-    const values = series.map((d) => Number(d.revenue) || 0);
+    const values = series.map((d) => Number(d[field]) || 0);
     const top = niceMax(Math.max(0, ...values));
     const X = (i) => pad.l + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
     const Y = (v) => pad.t + plotH - (v / top) * plotH;
@@ -465,7 +488,7 @@
     }
 
     const total = values.reduce((a, b) => a + b, 0);
-    wrap.setAttribute('aria-label', `График выручки за ${state.chartDays} дней: всего ${fmtTon.format(total)} TON, лучший день — ${fmtTon.format(Math.max(0, ...values))} TON. Стрелки влево и вправо показывают значения по дням.`);
+    wrap.setAttribute('aria-label', `График выручки (${curUnit(cur)}) за ${state.chartDays} дней: всего ${fmtTon.format(total)} ${curUnit(cur)}, лучший день — ${fmtTon.format(Math.max(0, ...values))} ${curUnit(cur)}. Стрелки влево и вправо показывают значения по дням.`);
     wrap.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="rev-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffa63e" stop-opacity="0.36"/><stop offset="1" stop-color="#ffa63e" stop-opacity="0"/></linearGradient>
@@ -494,7 +517,7 @@
       anim(areaEl, [{ opacity: 0 }, { opacity: 1 }], { duration: 480, delay: 230, easing: 'ease-out', fill: 'backwards' });
     }
 
-    chart.layout = { wrap, series, X, Y, pad, plotW, plotH, width, height, tip: $('#chart-tooltip', wrap) };
+    chart.layout = { wrap, series, X, Y, pad, plotW, plotH, width, height, cur, field, tip: $('#chart-tooltip', wrap) };
     if (chart.hover >= n) chart.hover = n - 1;
     if (chart.hover >= 0) {
       // после перерисовки DOM точка и тултип пересозданы — возвращаем их в актуальное состояние
@@ -521,8 +544,9 @@
     }
     chart.hover = index;
     const pt = L.series[index];
+    const val = Number(pt[L.field || 'revenue']) || 0;
     const x = L.X(index);
-    const y = L.Y(Number(pt.revenue) || 0);
+    const y = L.Y(val);
     // позиционируем через transform — точка и перекрестие плавно скользят между днями (CSS transition)
     cross.style.transform = `translateX(${x.toFixed(1)}px)`;
     const dotTransform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
@@ -532,7 +556,7 @@
     dot.setAttribute('opacity', '1');
     glow.setAttribute('opacity', '1');
     tip.innerHTML = `<div class="ct-date">${esc(dLong.format(parseDay(pt.date)))}</div>
-      <div class="ct-value">${esc(fmtTon.format(Number(pt.revenue) || 0))} TON</div>
+      <div class="ct-value">${esc(money(val, L.cur || 'TON'))}</div>
       <div class="ct-count">${esc(pluralOrders(pt.count))}</div>`;
     tip.classList.add('is-visible');
     const tw = tip.offsetWidth;
@@ -563,7 +587,9 @@
 
   function animateKpiValue(key, el, to, digits) {
     const target = Number(to) || 0;
-    const format = digits === 'ton' ? (v) => fmtTon.format(v) : (v) => fmtInt.format(Math.round(v));
+    const format = digits === "int"
+      ? (v) => fmtInt.format(Math.round(v))
+      : (v) => fmtTon.format(v);
     const hasPrev = Object.prototype.hasOwnProperty.call(kpiPrev, key);
     const from = hasPrev ? kpiPrev[key] : target;
     kpiPrev[key] = target;
@@ -584,42 +610,57 @@
   }
 
   function renderKpis(d) {
+    const cur = state.overviewCurrency || "TON";
+    const unit = curUnit(cur);
+    const T = (d.totals && d.totals[cur]) || {
+      revenue_total: 0, revenue_24h: 0, revenue_7d: 0, avg_check: 0, paid_count: 0,
+    };
+    const tonPaid = (d.totals && d.totals.TON && d.totals.TON.paid_count) || 0;
+    const rubPaid = (d.totals && d.totals.RUB && d.totals.RUB.paid_count) || 0;
     const defs = [
       {
-        key: 'revenue', label: 'Выручка всего', icon: I.wallet, accent: true, raw: d.revenue_total, digits: 'ton',
-        sub: `за 24 ч <strong class="${d.revenue_24h > 0 ? 'up' : ''}">+${esc(fmtTon.format(d.revenue_24h))} TON</strong> · за 7 дней +${esc(fmtTon.format(d.revenue_7d))} TON`,
+        key: `revenue:${cur}`, label: `Выручка всего · ${unit}`, icon: I.wallet, accent: true,
+        raw: T.revenue_total, digits: "money", unit,
+        sub: `за 24 ч <strong class="${T.revenue_24h > 0 ? "up" : ""}">+${esc(fmtTon.format(T.revenue_24h))} ${esc(unit)}</strong> · за 7 дней +${esc(fmtTon.format(T.revenue_7d))} ${esc(unit)}`,
       },
       {
-        key: 'paid', label: 'Оплачено заказов', icon: I.receipt, raw: d.paid_count, digits: 'int',
-        sub: `выдано <strong>${fmtInt.format(d.done_count)}</strong> · ждут выдачи <strong>${fmtInt.format(d.waiting_count)}</strong>`,
+        key: "paid", label: "Оплачено заказов", icon: I.receipt, raw: d.paid_count, digits: "int",
+        sub: `выдано <strong>${fmtInt.format(d.done_count)}</strong> · ждут выдачи <strong>${fmtInt.format(d.waiting_count)}</strong><br>в TON: <strong>${fmtInt.format(tonPaid)}</strong> · в ₽: <strong>${fmtInt.format(rubPaid)}</strong>`,
       },
       {
-        key: 'avg', label: 'Средний чек', icon: I.trend, raw: d.avg_check, digits: 'ton',
+        key: `avg:${cur}`, label: `Средний чек · ${unit}`, icon: I.trend, raw: T.avg_check, digits: "money", unit,
         sub: `конверсия счетов в оплату <strong>${esc(fmt1.format(d.conversion))}%</strong>`,
       },
       {
-        key: 'users', label: 'Пользователи', icon: I.users, raw: d.users, digits: 'int',
+        key: "users", label: "Пользователи", icon: I.users, raw: d.users, digits: "int",
         sub: `счетов всего <strong>${fmtInt.format(d.all_orders)}</strong> · не оплачено <strong>${fmtInt.format(d.new_count)}</strong>`,
       },
     ];
-    const grid = $('#kpi-grid');
-    if (!grid.querySelector('.kpi-card[data-kpi]')) {
-      grid.innerHTML = defs.map((k, i) => `<article class="kpi-card${k.accent ? ' is-accent' : ''} kpi-in" data-kpi="${k.key}" style="--i: ${i}">
-        <span class="kpi-label">${k.icon}${esc(k.label)}</span>
-        <span class="kpi-value"><span data-kpi-val>0</span>${k.digits === 'ton' ? '<small>TON</small>' : ''}</span>
+    const grid = $("#kpi-grid");
+    if (!grid.querySelector(".kpi-card[data-kpi]")) {
+      grid.innerHTML = defs.map((k, i) => `<article class="kpi-card${k.accent ? " is-accent" : ""} kpi-in" data-kpi="${esc(k.key)}" style="--i: ${i}">
+        <span class="kpi-label">${k.icon}<span data-kpi-label>${esc(k.label)}</span></span>
+        <span class="kpi-value"><span data-kpi-val>0</span>${k.unit ? `<small data-kpi-unit>${esc(k.unit)}</small>` : ""}</span>
         <span class="kpi-sub" data-kpi-sub></span>
-      </article>`).join('');
+      </article>`).join("");
     }
-    for (const k of defs) {
-      const card = grid.querySelector(`.kpi-card[data-kpi="${k.key}"]`);
-      if (!card) continue;
-      const sub = card.querySelector('[data-kpi-sub]');
+    // карточки создаются один раз; при смене валюты обновляем подписи, единицы и цифры
+    const cards = $$(".kpi-card[data-kpi]", grid);
+    defs.forEach((k, i) => {
+      const card = cards[i];
+      if (!card) return;
+      card.dataset.kpi = k.key;
+      const lab = card.querySelector("[data-kpi-label]");
+      if (lab && lab.textContent !== k.label) lab.textContent = k.label;
+      const unitEl = card.querySelector("[data-kpi-unit]");
+      if (k.unit && unitEl && unitEl.textContent !== k.unit) unitEl.textContent = k.unit;
+      const sub = card.querySelector("[data-kpi-sub]");
       if (sub.dataset.sig !== k.sub) {
         sub.dataset.sig = k.sub;
         sub.innerHTML = k.sub;
       }
-      animateKpiValue(k.key, card.querySelector('[data-kpi-val]'), k.raw, k.digits);
-    }
+      animateKpiValue(k.key, card.querySelector("[data-kpi-val]"), k.raw, k.digits);
+    });
   }
 
   function renderOverview(d) {
@@ -647,18 +688,20 @@
       });
     }
 
-    const topItems = d.top_items || [];
-    const topSig = JSON.stringify(topItems);
+    const curTop = state.overviewCurrency || "TON";
+    const unitTop = curUnit(curTop);
+    const topItems = (d.top_items || []).filter((t) => (t.currency || "TON") === curTop).slice(0, 6);
+    const topSig = curTop + JSON.stringify(topItems);
     if (state.sig.top !== topSig) {
       state.sig.top = topSig;
       const maxRev = Math.max(0, ...topItems.map((t) => t.revenue));
-      $('#top-panel').innerHTML = '<div class="panel-head" style="margin-bottom: 14px"><h2 class="panel-title">Топ товаров</h2><span class="panel-meta">по выручке</span></div>' +
+      $('#top-panel').innerHTML = `<div class="panel-head" style="margin-bottom: 14px"><h2 class="panel-title">Топ товаров</h2><span class="panel-meta">по выручке · ${esc(unitTop)}</span></div>` +
         (topItems.length
           ? `<div class="top-list">${topItems.map((t) => `<div class="top-row">
-              <div class="top-line"><span class="top-name">${esc(t.item)}</span><span class="top-meta"><strong>${esc(fmtTon.format(t.revenue))} TON</strong> · ${esc(pluralOrders(t.count))}</span></div>
+              <div class="top-line"><span class="top-name">${esc(t.item)}</span><span class="top-meta"><strong>${esc(fmtTon.format(t.revenue))} ${esc(unitTop)}</strong> · ${esc(pluralOrders(t.count))}</span></div>
               <div class="top-bar"><div class="top-fill" style="width: ${maxRev > 0 ? Math.max(4, Math.round((t.revenue / maxRev) * 100)) : 0}%"></div></div>
             </div>`).join('')}</div>`
-          : '<p class="empty-text" style="padding: 10px 0">Оплаченных заказов ещё нет — топ появится после первых продаж.</p>');
+          : `<p class="empty-text" style="padding: 10px 0">Оплаченных заказов в ${esc(unitTop)} пока нет — топ появится после первых продаж.</p>`);
       // полоски топ-товаров выезжают слева
       $$('#top-panel .top-fill').forEach((bar, i) => {
         anim(bar, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
@@ -740,7 +783,7 @@
           <td><span class="cell-main">${esc(o.item)}</span></td>
           <td><span class="cell-main cell-truncate" title="${esc(o.target)}">${esc(o.target)}</span></td>
           <td><span class="cell-main cell-truncate" title="${esc(o.uname || '')}">${esc(o.uname || '—')}</span><span class="cell-sub">ID ${esc(o.user_id)}</span></td>
-          <td class="cell-right"><span class="cell-strong">${esc(fmtTon.format(o.price))} TON</span></td>
+          <td class="cell-right"><span class="cell-strong">${esc(money(o.price, o.currency))}</span></td>
           <td><span class="badge ${st.cls}"><span class="badge-dot" aria-hidden="true"></span>${esc(st.label)}</span></td>
           <td><div class="cell-actions">
             ${o.status === 'paid' ? `<button type="button" class="btn btn-primary btn-xs" data-action="done" data-id="${esc(o.invoice_id)}">Выдать <span class="spinner btn-spinner" aria-hidden="true"></span></button>` : ''}
@@ -764,7 +807,7 @@
         </div>
         <div class="order-card-grid">
           <div><span class="oc-label">Получатель</span><span class="oc-value">${esc(o.target)}</span></div>
-          <div><span class="oc-label">Сумма</span><span class="oc-value">${esc(fmtTon.format(o.price))} TON</span></div>
+          <div><span class="oc-label">Сумма</span><span class="oc-value">${esc(money(o.price, o.currency))}</span></div>
           <div style="grid-column: 1 / -1"><span class="oc-label">Покупатель</span><span class="oc-value">${esc(o.uname || '—')}</span></div>
         </div>
         <div class="order-card-actions">
@@ -896,6 +939,13 @@
   /* ======================================================================
      Пользователи
      ====================================================================== */
+  function userMoney(u) {
+    const parts = [];
+    if (u.spent || !u.spent_rub) parts.push(money(u.spent, "TON"));
+    if (u.spent_rub) parts.push(money(u.spent_rub, "RUB"));
+    return parts.join(" · ");
+  }
+
   function initials(name) {
     const m = /@(\w+)/.exec(name || '');
     const s = m ? m[1] : String(name || '').replace(/ \(.*$/, '');
@@ -915,7 +965,7 @@
         </div></td>
         <td><span class="cell-main cell-truncate" title="${esc(u.uname || '')}">${esc(u.uname || '—')}</span></td>
         <td class="cell-right"><span class="cell-strong">${fmtInt.format(u.paid_count)}</span></td>
-        <td class="cell-right"><span class="cell-strong">${esc(fmtTon.format(u.spent))} TON</span></td>
+        <td class="cell-right"><span class="cell-strong">${esc(userMoney(u))}</span></td>
         <td><span class="cell-main">${u.last_order ? esc(dTime.format(tsDate(u.last_order))) : '—'}</span></td>
       </tr>`).join('')}</tbody>
     </table></div>`;
@@ -934,7 +984,7 @@
       </div>
       <div class="order-card-grid">
         <div><span class="oc-label">Заказов</span><span class="oc-value">${fmtInt.format(u.paid_count)}</span></div>
-        <div><span class="oc-label">Сумма</span><span class="oc-value">${esc(fmtTon.format(u.spent))} TON</span></div>
+        <div><span class="oc-label">Сумма</span><span class="oc-value">${esc(userMoney(u))}</span></div>
         <div style="grid-column: 1 / -1"><span class="oc-label">Последний заказ</span><span class="oc-value">${u.last_order ? esc(dTime.format(tsDate(u.last_order))) : '—'}</span></div>
       </div>
     </article>`).join('')}</div>`;
@@ -1001,34 +1051,38 @@
   /* ======================================================================
      Цены
      ====================================================================== */
+  const PRICE_CUR = {
+    TON: { unit: "TON", name: "TON · Crypto Bot" },
+    RUB: { unit: "₽", name: "Рубли · DonationAlerts" },
+  };
+  function pState() { return state.prices.data[state.prices.cur]; }
+
   function clonePrices(p) {
-    return {
-      stars: (p.stars || []).map((x) => ({ pack: String(x.pack), price: String(x.price) })),
-      prem: (p.prem || []).map((x) => ({ pack: String(x.pack), price: String(x.price) })),
-    };
+    const one = (arr) => (arr || []).map((x) => ({ pack: String(x.pack), price: String(x.price) }));
+    return { stars: one(p.stars), prem: one(p.prem) };
   }
   function parsePrice(v) {
-    return Number(String(v).trim().replace(/\s+/g, '').replace(',', '.'));
+    return Number(String(v).trim().replace(/\s+/g, "").replace(",", "."));
   }
   function priceError(v) {
-    const s = String(v == null ? '' : v).trim();
-    if (!s) return 'Укажите цену';
+    const s = String(v == null ? "" : v).trim();
+    if (!s) return "Укажите цену";
     const n = parsePrice(s);
-    if (!Number.isFinite(n)) return 'Цена должна быть числом, например 4,36';
-    if (n <= 0) return 'Цена должна быть больше 0';
-    if (n >= 100000) return 'Слишком большая цена';
-    return '';
+    if (!Number.isFinite(n)) return "Цена должна быть числом (например, 0,87 или 199)";
+    if (n <= 0) return "Цена должна быть больше 0";
+    if (n >= 100000) return "Слишком большая цена";
+    return "";
   }
   function normPrices(p) {
     const norm = (arr) => arr.map((it) => ({ pack: String(it.pack).trim(), price: parsePrice(it.price) }));
     return { stars: norm(p.stars), prem: norm(p.prem) };
   }
-  function isDirty() {
-    const { draft, original } = state.prices;
-    if (!draft || !original) return false;
-    const a = normPrices(draft), b = normPrices(original);
+  function isDirtyFor(cur) {
+    const st = state.prices.data[cur];
+    if (!st || !st.draft || !st.original) return false;
+    const a = normPrices(st.draft), b = normPrices(st.original);
     if (a.stars.length !== b.stars.length || a.prem.length !== b.prem.length) return true;
-    for (const kind of ['stars', 'prem']) {
+    for (const kind of ["stars", "prem"]) {
       const mapB = new Map(b[kind].map((x) => [x.pack, x.price]));
       for (const it of a[kind]) {
         if (!mapB.has(it.pack)) return true;
@@ -1038,33 +1092,41 @@
     }
     return false;
   }
+  function isDirty() { return isDirtyFor("TON") || isDirtyFor("RUB"); }
 
   function updateSaveBar() {
-    const bar = $('#save-bar');
+    const bar = $("#save-bar");
     if (!bar) return;
-    const dirty = isDirty();
-    bar.classList.toggle('is-visible', dirty);
-    if ('inert' in bar) bar.inert = !dirty;
+    const cur = state.prices.cur;
+    const dirty = isDirtyFor(cur);
+    bar.classList.toggle("is-visible", dirty);
+    if ("inert" in bar) bar.inert = !dirty;
+    const label = $("#save-bar-label");
+    if (label) label.textContent = `Есть несохранённые изменения (${PRICE_CUR[cur].unit})`;
   }
 
   function priceRowHtml(kind, idx, pack, labelHtml, priceValue, ariaLabel, disableDelete) {
     const eid = `pe-err-${kind}-${idx}`;
-    const plain = labelHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const plain = labelHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const unit = PRICE_CUR[state.prices.cur].unit;
     return `<div class="pe-row" data-row="${kind}-${idx}">
       <span class="pe-label">${labelHtml}</span>
       <div class="pe-input-wrap">
         <input class="pe-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" name="price-${kind}-${esc(pack)}" data-kind="${kind}" data-idx="${idx}" value="${esc(priceValue)}" aria-label="${esc(ariaLabel)}" aria-describedby="${eid}">
-        <span class="pe-suffix" aria-hidden="true">TON</span>
+        <span class="pe-suffix" aria-hidden="true">${esc(unit)}</span>
       </div>
-      <button type="button" class="pe-del" data-action="del-pack" data-kind="${kind}" data-idx="${idx}" aria-label="Удалить пакет ${esc(plain)}"${disableDelete ? ' disabled' : ''}>${I.trash}</button>
+      <button type="button" class="pe-del" data-action="del-pack" data-kind="${kind}" data-idx="${idx}" aria-label="Удалить пакет ${esc(plain)}"${disableDelete ? " disabled" : ""}>${I.trash}</button>
       <p class="pe-error" id="${eid}">${I.warning}<span></span></p>
     </div>`;
   }
 
   function renderPricesEditor() {
-    const d = state.prices.draft;
+    const st = pState();
+    const d = st.draft;
     if (!d) return;
-    const starsEl = $('#pe-stars'), premEl = $('#pe-prem');
+    const cur = state.prices.cur;
+    const curWord = cur === "RUB" ? "₽" : "TON";
+    const starsEl = $("#pe-stars"), premEl = $("#pe-prem");
 
     let bestPack = null, bestPer = Infinity;
     for (const it of d.stars) {
@@ -1078,58 +1140,60 @@
 
     starsEl.innerHTML = `<div class="pe-head">
         <span class="pe-head-icon" aria-hidden="true">${I.star}</span>
-        <div><h2>Звёзды</h2><p>Пакеты Telegram Stars. Должен остаться хотя бы один.</p></div>
+        <div><h2>Звёзды · ${esc(curWord)}</h2><p>${cur === "RUB"
+          ? "Пакеты для оплаты рублями через DonationAlerts."
+          : "Пакеты Telegram Stars для оплаты в TON (Crypto Bot)."} Должен остаться хотя бы один.</p></div>
       </div>
       <div class="pe-rows">${d.stars.map((it, idx) => priceRowHtml(
-        'stars', idx, String(it.pack),
-        `${esc(fmtInt.format(Number(it.pack)))} ⭐${String(it.pack) === bestPack ? '<small>выгоднее всего</small>' : ''}`,
-        it.price, `Цена пакета ${it.pack} звёзд в TON`, d.stars.length <= 1
-      )).join('')}</div>
+        "stars", idx, String(it.pack),
+        `${esc(fmtInt.format(Number(it.pack)))} ⭐${String(it.pack) === bestPack ? "<small>выгоднее всего</small>" : ""}`,
+        it.price, `Цена пакета ${it.pack} звёзд в ${curWord}`, d.stars.length <= 1
+      )).join("")}</div>
       <form class="pe-add" id="pe-add-star" novalidate>
         <div class="field">
           <label class="field-label" for="new-star-pack">Звёзд в пакете</label>
           <input class="field-input" id="new-star-pack" name="new-star-pack" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Например, 600…">
         </div>
         <div class="field">
-          <label class="field-label" for="new-star-price">Цена, TON</label>
-          <input class="field-input" id="new-star-price" name="new-star-price" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="9,5…">
+          <label class="field-label" for="new-star-price">Цена, ${esc(curWord)}</label>
+          <input class="field-input" id="new-star-price" name="new-star-price" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${cur === "RUB" ? "Например, 990…" : "9,5…"}">
         </div>
         <button class="btn btn-secondary btn-sm pe-add-btn" type="submit">${I.plus}Добавить</button>
         <p class="pe-error" id="pe-add-star-error" role="alert">${I.warning}<span></span></p>
       </form>`;
 
-    const missing = ['3', '6', '12'].filter((p) => !d.prem.some((it) => String(it.pack) === p));
+    const missing = ["3", "6", "12"].filter((p) => !d.prem.some((it) => String(it.pack) === p));
     premEl.innerHTML = `<div class="pe-head">
         <span class="pe-head-icon" aria-hidden="true">${I.crown}</span>
-        <div><h2>Premium</h2><p>Сроки Telegram Premium: 3, 6 или 12 месяцев.</p></div>
+        <div><h2>Premium · ${esc(curWord)}</h2><p>Сроки Telegram Premium: 3, 6 или 12 месяцев${cur === "RUB" ? " (оплата рублями)" : ""}.</p></div>
       </div>
       <div class="pe-rows">${d.prem.length ? d.prem.map((it, idx) => priceRowHtml(
-        'prem', idx, String(it.pack), esc(PREM_WORD[it.pack] || `${it.pack} мес.`),
-        it.price, `Цена Telegram Premium на ${PREM_WORD[it.pack] || it.pack} в TON`, false
-      )).join('') : '<p class="empty-text">Сейчас нет активных пакетов Premium. Добавь хотя бы один срок.</p>'}</div>
-      ${missing.length ? `<div class="pe-add-prem">${missing.map((p) => `<button type="button" class="btn btn-secondary btn-sm" data-action="add-prem" data-pack="${p}">${I.plus}${esc(PREM_WORD[p])}</button>`).join('')}</div>` : ''}`;
+        "prem", idx, String(it.pack), esc(PREM_WORD[it.pack] || `${it.pack} мес.`),
+        it.price, `Цена Telegram Premium на ${PREM_WORD[it.pack] || it.pack} в ${curWord}`, false
+      )).join("") : '<p class="empty-text">Сейчас нет активных пакетов Premium. Добавь хотя бы один срок.</p>'}</div>
+      ${missing.length ? `<div class="pe-add-prem">${missing.map((p) => `<button type="button" class="btn btn-secondary btn-sm" data-action="add-prem" data-pack="${p}">${I.plus}${esc(PREM_WORD[p])}</button>`).join("")}</div>` : ""}`;
 
     updateSaveBar();
   }
 
   function renderPricesSkeleton() {
     const row = '<div class="pe-row" aria-hidden="true"><span class="skeleton" style="width:64px;height:16px"></span><span class="skeleton" style="height:40px;border-radius:11px"></span><span class="skeleton" style="width:36px;height:36px;border-radius:11px"></span></div>';
-    const card = (title) => `<div class="pe-head"><span class="skeleton" style="width:40px;height:40px;border-radius:13px"></span><div style="flex:1"><span class="skeleton" style="width:120px;height:18px"></span><span class="skeleton" style="width:200px;height:13px;margin-top:6px"></span></div></div><div class="pe-rows">${row.repeat(title === 'stars' ? 4 : 3)}</div>`;
-    $('#pe-stars').innerHTML = card('stars');
-    $('#pe-prem').innerHTML = card('prem');
+    const card = (title) => `<div class="pe-head"><span class="skeleton" style="width:40px;height:40px;border-radius:13px"></span><div style="flex:1"><span class="skeleton" style="width:120px;height:18px"></span><span class="skeleton" style="width:200px;height:13px;margin-top:6px"></span></div></div><div class="pe-rows">${row.repeat(title === "stars" ? 4 : 3)}</div>`;
+    $("#pe-stars").innerHTML = card("stars");
+    $("#pe-prem").innerHTML = card("prem");
   }
 
   function validateRow(kind, idx) {
-    const d = state.prices.draft;
+    const d = pState().draft;
     const it = d && d[kind] && d[kind][idx];
     if (!it) return true;
     const err = priceError(it.price);
     const row = document.querySelector(`.pe-row[data-row="${kind}-${idx}"]`);
     if (row) {
-      row.classList.toggle('is-invalid', !!err);
-      const input = row.querySelector('.pe-input');
-      if (input) input.setAttribute('aria-invalid', err ? 'true' : 'false');
-      const errEl = row.querySelector('.pe-error span');
+      row.classList.toggle("is-invalid", !!err);
+      const input = row.querySelector(".pe-input");
+      if (input) input.setAttribute("aria-invalid", err ? "true" : "false");
+      const errEl = row.querySelector(".pe-error span");
       if (errEl) errEl.textContent = err;
     }
     return !err;
@@ -1137,19 +1201,21 @@
 
   function setPricesBusy(busy) {
     state.prices.saving = busy;
-    const btn = $('#prices-save');
+    const btn = $("#prices-save");
     if (!btn) return;
-    btn.classList.toggle('is-busy', busy);
+    btn.classList.toggle("is-busy", busy);
     btn.disabled = busy;
-    $('#prices-reset').disabled = busy;
+    $("#prices-reset").disabled = busy;
   }
 
   async function savePrices() {
-    const d = state.prices.draft;
+    const cur = state.prices.cur;
+    const st = pState();
+    const d = st.draft;
     if (!d || state.prices.saving) return;
     let ok = true;
     let firstBad = null;
-    for (const kind of ['stars', 'prem']) {
+    for (const kind of ["stars", "prem"]) {
       d[kind].forEach((it, idx) => {
         if (!validateRow(kind, idx)) {
           ok = false;
@@ -1158,29 +1224,34 @@
       });
     }
     if (!ok) {
-      toast('Проверь выделенные поля — в них ошибки', 'error');
-      // лёгкое «покачивание» строк с ошибками, чтобы их было легко найти
-      $$('.pe-row.is-invalid').forEach((row) => anim(row, [
-        { transform: 'translateX(0)' }, { transform: 'translateX(-4px)' },
-        { transform: 'translateX(4px)' }, { transform: 'translateX(0)' },
-      ], { duration: 260, easing: 'ease-out' }));
+      toast("Проверь выделенные поля — в них ошибки", "error");
+      $$(".pe-row.is-invalid").forEach((row) => anim(row, [
+        { transform: "translateX(0)" }, { transform: "translateX(-4px)" },
+        { transform: "translateX(4px)" }, { transform: "translateX(0)" },
+      ], { duration: 260, easing: "ease-out" }));
       if (firstBad) firstBad.focus();
       return;
     }
     const payload = {
+      currency: cur,
       stars: d.stars.map((it) => ({ pack: String(it.pack), price: parsePrice(it.price) })),
       prem: d.prem.map((it) => ({ pack: String(it.pack), price: parsePrice(it.price) })),
     };
     setPricesBusy(true);
     try {
-      const res = await api('/prices', { method: 'PUT', body: payload });
-      state.prices.original = clonePrices(res.prices);
-      state.prices.draft = clonePrices(res.prices);
+      const res = await api("/prices", { method: "PUT", body: payload });
+      const src = cur === "TON"
+        ? { stars: res.prices.stars || [], prem: res.prices.prem || [] }
+        : ((res.prices && res.prices.rub) || { stars: [], prem: [] });
+      st.original = clonePrices(src);
+      st.draft = clonePrices(src);
       renderPricesEditor();
-      toast('Цены сохранены — бот и сайт уже используют новые значения', 'success');
+      toast(cur === "RUB"
+        ? "Рублёвые цены сохранены — бот уже использует новые значения"
+        : "Цены в TON сохранены — бот и сайт уже используют новые значения", "success");
     } catch (err) {
       if (err.unauthorized) return handleUnauthorized(err.message);
-      toast(err.message, 'error');
+      toast(err.message, "error");
     } finally {
       setPricesBusy(false);
       updateSaveBar();
@@ -1189,49 +1260,132 @@
 
   async function loadPrices(force = false) {
     if (state.prices.loading) return;
-    if (!force && state.prices.loaded) {
+    if (state.prices.data.TON.loaded && !force) {
       renderPricesEditor();
       return;
     }
-    if (state.prices.loaded && isDirty() && force) {
-      toast('Сначала сохрани или отмени изменения', 'info');
+    if (force && isDirty()) {
+      toast("Сначала сохрани или отмени изменения", "info");
       return;
     }
     state.prices.loading = true;
     renderPricesSkeleton();
     try {
-      const data = await api('/prices');
-      state.prices.original = clonePrices(data);
-      state.prices.draft = clonePrices(data);
-      state.prices.loaded = true;
+      const data = await api("/prices");
+      const ton = { stars: data.stars || [], prem: data.prem || [] };
+      const rub = (data.rub && (data.rub.stars || data.rub.prem)) ? data.rub : { stars: [], prem: [] };
+      for (const [cur, src] of [["TON", ton], ["RUB", rub]]) {
+        state.prices.data[cur].original = clonePrices(src);
+        state.prices.data[cur].draft = clonePrices(src);
+        state.prices.data[cur].loaded = true;
+      }
       renderPricesEditor();
+      if (state.prices.cur === "RUB") loadDaStatus();
     } catch (err) {
       if (err.unauthorized) return handleUnauthorized(err.message);
-      $('#pe-stars').innerHTML = `<div style="padding: 4px 0">${errorState(err.message, 'retry-prices')}</div>`;
-      $('#pe-prem').innerHTML = '';
+      $("#pe-stars").innerHTML = `<div style="padding: 4px 0">${errorState(err.message, "retry-prices")}</div>`;
+      $("#pe-prem").innerHTML = "";
     } finally {
       state.prices.loading = false;
     }
   }
 
+  /* ---------- DonationAlerts: статус API и ссылка на страницу доната ---------- */
+  async function loadDaStatus() {
+    try {
+      const da = await api("/da");
+      state.da = da;
+    } catch (err) {
+      if (err.unauthorized) return handleUnauthorized(err.message);
+      state.da = { configured: false, ok: false, error: err.message };
+    }
+    renderDaBox();
+  }
+
+  function renderDaBox() {
+    const box = $("#da-box");
+    if (!box) return;
+    box.hidden = state.prices.cur !== "RUB";
+    const da = state.da;
+    if (!da) return;
+    box.classList.toggle("is-bad", !da.ok);
+    box.classList.toggle("is-warn", !!da.ok && !da.page);
+    $("#da-title").textContent = da.ok ? "DonationAlerts API подключён" : "DonationAlerts: API недоступен";
+    if (!da.ok) {
+      $("#da-text").textContent = (da.error || "Токен не работает") + ". Оплата рублями не будет подтверждаться автоматически, пока API не заработает.";
+    } else if (!da.page) {
+      $("#da-text").textContent = "API работает, но ссылка на страницу доната не указана — вставь её справа, чтобы покупатели могли платить рублями.";
+    } else {
+      $("#da-text").textContent = `Страница доната: ${da.page}. Донаты проверяются каждые 12 секунд; покупатель пишет номер заказа в комментарии.`;
+    }
+    const input = $("#da-url");
+    if (input && document.activeElement !== input && da.page) input.value = da.page;
+  }
+
+  function selectPriceCurrency(cur) {
+    if (!PRICE_CUR[cur]) cur = "TON";
+    const changed = state.prices.cur !== cur;
+    state.prices.cur = cur;
+    const wrap = $("#price-currency");
+    if (wrap) {
+      $$("button[data-pcur]", wrap).forEach((b, i) => {
+        const on = b.dataset.pcur === cur;
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        if (on) wrap.style.setProperty("--seg-index", String(i));
+      });
+    }
+    const note = $("#price-currency-note");
+    if (note) note.textContent = cur === "RUB"
+      ? "Цены в рублях — для оплаты через DonationAlerts"
+      : "Цены в TON — для оплаты через Crypto Bot";
+    const box = $("#da-box");
+    if (box) box.hidden = cur !== "RUB";
+    if (cur === "RUB") { loadDaStatus(); renderDaBox(); }
+    renderPricesEditor();
+    if (changed && state.prices.data[cur].loaded) {
+      const editor = $("#view-prices .price-editor");
+      anim(editor, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+        { duration: 280, easing: EASE_OUT });
+    }
+  }
+
+  async function saveDaUrl(form) {
+    const input = $("#da-url", form);
+    const btn = $("#da-save", form);
+    const url = input.value.trim();
+    btn.disabled = true;
+    try {
+      const res = await api("/da", { method: "PUT", body: { page_url: url } });
+      state.da = res.da;
+      renderDaBox();
+      toast(url ? "Ссылка на страницу доната сохранена" : "Ссылка очищена", "success");
+    } catch (err) {
+      if (err.unauthorized) return handleUnauthorized(err.message);
+      toast(err.message, "error");
+      input.focus();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function addStarPack(form) {
-    const d = state.prices.draft;
+    const d = pState().draft;
     if (!d) return;
-    const packInput = $('#new-star-pack', form);
-    const priceInput = $('#new-star-price', form);
-    const errEl = $('#pe-add-star-error', form);
+    const packInput = $("#new-star-pack", form);
+    const priceInput = $("#new-star-price", form);
+    const errEl = $("#pe-add-star-error", form);
     const fail = (msg, input) => {
-      errEl.classList.add('is-visible');
-      errEl.querySelector('span').textContent = msg;
-      packInput.removeAttribute('aria-invalid');
-      priceInput.removeAttribute('aria-invalid');
-      input.setAttribute('aria-invalid', 'true');
+      errEl.classList.add("is-visible");
+      errEl.querySelector("span").textContent = msg;
+      packInput.removeAttribute("aria-invalid");
+      priceInput.removeAttribute("aria-invalid");
+      input.setAttribute("aria-invalid", "true");
       input.focus();
     };
     const packRaw = packInput.value.trim();
     const packNum = Number(packRaw);
     if (!/^\d+$/.test(packRaw) || !(packNum > 0) || packNum > 1000000) {
-      return fail('Количество звёзд — целое число от 1 до 1 000 000', packInput);
+      return fail("Количество звёзд — целое число от 1 до 1 000 000", packInput);
     }
     if (d.stars.some((it) => String(it.pack) === String(packNum))) {
       return fail(`Пакет ${fmtInt.format(packNum)} ⭐ уже есть — измени его цену в списке выше`, packInput);
@@ -1239,55 +1393,55 @@
     const perr = priceError(priceInput.value);
     if (perr) return fail(perr, priceInput);
 
-    errEl.classList.remove('is-visible');
+    errEl.classList.remove("is-visible");
     d.stars.push({ pack: String(packNum), price: priceInput.value.trim() });
     d.stars.sort((a, b) => Number(a.pack) - Number(b.pack));
     renderPricesEditor();
-    if (window.matchMedia('(pointer: fine)').matches) {
-      const fresh = $$('#pe-stars .pe-input').find((inp) => String(state.prices.draft.stars[Number(inp.dataset.idx)].pack) === String(packNum));
+    if (window.matchMedia("(pointer: fine)").matches) {
+      const fresh = $$("#pe-stars .pe-input").find((inp) => String(pState().draft.stars[Number(inp.dataset.idx)].pack) === String(packNum));
       if (fresh) fresh.focus();
     }
   }
 
   function addPremPack(pack) {
-    const d = state.prices.draft;
+    const d = pState().draft;
     if (!d || d.prem.some((it) => String(it.pack) === String(pack))) return;
-    d.prem.push({ pack: String(pack), price: '' });
+    d.prem.push({ pack: String(pack), price: "" });
     d.prem.sort((a, b) => Number(a.pack) - Number(b.pack));
     renderPricesEditor();
-    const target = $$('#pe-prem .pe-row').find((row) => {
-      const inp = row.querySelector('.pe-input');
-      return inp && state.prices.draft.prem[Number(inp.dataset.idx)].pack === String(pack);
+    const target = $$("#pe-prem .pe-row").find((row) => {
+      const inp = row.querySelector(".pe-input");
+      return inp && pState().draft.prem[Number(inp.dataset.idx)].pack === String(pack);
     });
     if (target) {
-      const inp = target.querySelector('.pe-input');
+      const inp = target.querySelector(".pe-input");
       inp.focus();
-      validateRow('prem', Number(inp.dataset.idx));
+      validateRow("prem", Number(inp.dataset.idx));
     }
   }
 
   async function deletePack(kind, idx) {
-    const d = state.prices.draft;
+    const d = pState().draft;
     const it = d && d[kind] && d[kind][idx];
     if (!it) return;
-    if (kind === 'stars' && d.stars.length <= 1) return;
+    if (kind === "stars" && d.stars.length <= 1) return;
     const existing = document.querySelector(`.pe-row[data-row="${kind}-${idx}"]`);
-    if (existing && existing.classList.contains('is-leaving')) return;
-    const label = kind === 'stars' ? `${it.pack} ⭐` : `Premium ${PREM_WORD[it.pack] || it.pack}`;
+    if (existing && existing.classList.contains("is-leaving")) return;
+    const unit = PRICE_CUR[state.prices.cur].unit;
+    const label = kind === "stars" ? `${it.pack} ⭐` : `Premium ${PREM_WORD[it.pack] || it.pack}`;
     const ok = await askConfirm({
-      title: 'Удалить пакет?',
-      text: `«${label}» пропадёт из бота и с сайта после сохранения. Уже созданные заказы не изменятся.`,
-      confirmLabel: 'Удалить пакет',
+      title: "Удалить пакет?",
+      text: `«${label}» (${unit}) пропадёт из бота после сохранения. Уже созданные заказы не изменятся.`,
+      confirmLabel: "Удалить пакет",
       danger: true,
     });
     if (!ok) return;
     const finish = () => { d[kind].splice(idx, 1); renderPricesEditor(); };
     if (existing && existing.animate && motionOK()) {
-      // строка плавно уезжает перед удалением
-      existing.classList.add('is-leaving');
+      existing.classList.add("is-leaving");
       const a = existing.animate(
-        [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(14px)' }],
-        { duration: 180, easing: 'ease-out', fill: 'forwards' }
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(14px)" }],
+        { duration: 180, easing: "ease-out", fill: "forwards" }
       );
       a.onfinish = finish;
     } else {
@@ -1407,7 +1561,10 @@
       if (state.view === 'overview') await loadOverview({ silent: true });
       else if (state.view === 'orders') await loadOrders({ silent: true });
       else if (state.view === 'users') await loadUsers({ silent: true });
-      else if (state.view === 'prices') await loadPrices(true);
+      else if (state.view === 'prices') {
+        await loadPrices(true);
+        if (state.prices.cur === 'RUB') await loadDaStatus();
+      }
     } finally {
       btn.classList.remove('is-spinning');
       btn.disabled = false;
@@ -1494,6 +1651,7 @@
       if (!form || !form.id) return;
       if (form.id === 'login-form') { e.preventDefault(); submitLogin(); }
       else if (form.id === 'pe-add-star') { e.preventDefault(); addStarPack(form); }
+      else if (form.id === 'da-form') { e.preventDefault(); saveDaUrl(form); }
     });
 
     // диалоги: клик по подложке и Esc закрывают плавно, с анимацией
@@ -1625,7 +1783,7 @@
     $('.price-editor').addEventListener('input', (e) => {
       const input = e.target.closest('.pe-input[data-kind]');
       if (!input) return;
-      const d = state.prices.draft;
+      const d = pState().draft;
       if (!d) return;
       const kind = input.dataset.kind;
       const idx = Number(input.dataset.idx);
@@ -1636,10 +1794,33 @@
     });
     $('#prices-save').addEventListener('click', savePrices);
     $('#prices-reset').addEventListener('click', () => {
-      if (!state.prices.original || !isDirty()) return;
-      state.prices.draft = clonePrices(state.prices.original);
+      const st = pState();
+      if (!st.original || !isDirtyFor(state.prices.cur)) return;
+      st.draft = clonePrices(st.original);
       renderPricesEditor();
       toast('Изменения отменены', 'info');
+    });
+
+    // переключатель валюты цен: TON (Crypto Bot) / ₽ (DonationAlerts)
+    const priceCurWrap = $('#price-currency');
+    if (priceCurWrap) priceCurWrap.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-pcur]');
+      if (btn && btn.dataset.pcur !== state.prices.cur) selectPriceCurrency(btn.dataset.pcur);
+    });
+
+    // переключатель валюты графика и KPI в обзоре
+    const chartCurWrap = $('#chart-cur');
+    if (chartCurWrap) chartCurWrap.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-cur]');
+      if (!btn) return;
+      const cur = btn.dataset.cur;
+      if (!['TON', 'RUB'].includes(cur) || state.overviewCurrency === cur) return;
+      state.overviewCurrency = cur;
+      $$('button[data-cur]', chartCurWrap).forEach((b) => {
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        if (b === btn) chartCurWrap.style.setProperty('--seg-index', b.dataset.cur === 'RUB' ? '1' : '0');
+      });
+      if (state.overview) renderOverview(state.overview);
     });
 
     // предупреждение о несохранённых ценах

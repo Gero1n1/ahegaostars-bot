@@ -11,17 +11,25 @@ from aiogram.types import (Message, CallbackQuery, InputMediaPhoto,
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from types import SimpleNamespace
 from config import (BOT_TOKEN, CRYPTO_TOKEN, ADMIN_ID,
-                    ORDERS_CHAT, SUPPORT_URL)
+                    ORDERS_CHAT, SUPPORT_URL, DONATIONALERTS_TOKEN,
+                    DONATIONALERTS_URL)
 import state_sync
 import webapp
 
 # Стартовые цены (используются ТОЛЬКО при первом запуске).
-# Дальше цены меняются командой /cena и живут в базе.
+# Дальше цены меняются командой /cena, в /panel и живут в базе.
 DEFAULT_STARS = {"50": 0.8729, "75": 1.2594, "100": 1.8459, "150": 2.6188,
                  "250": 4.3647, "350": 5.9106, "500": 8.2295}
 DEFAULT_PREM = {"3": 12.86, "6": 17.49, "12": 30.90}
+# Цены в рублях (DonationAlerts) — стартовые, меняются в админ-панели.
+DEFAULT_RUB_STARS = {"50": 99.0, "75": 149.0, "100": 199.0, "150": 279.0,
+                     "250": 449.0, "350": 619.0, "500": 849.0}
+DEFAULT_RUB_PREM = {"3": 990.0, "6": 1390.0, "12": 2490.0}
 PREM_NAMES = {"3": "3 месяца", "6": "6 месяцев", "12": "1 год"}
-STARS, PREM = {}, {}
+STARS, PREM = {}, {}          # цены в TON
+RUB_STARS, RUB_PREM = {}, {}  # цены в рублях (DonationAlerts)
+DA_API = "https://www.donationalerts.com/api/v1"
+DA_ID_BASE = 10 ** 12         # заказы DonationAlerts нумеруются с этого числа
 
 BANNER_KEYS = {
     "welcome": "приветствие (главное меню)",
@@ -69,27 +77,47 @@ db.execute("""create table if not exists orders(
 db.execute("create table if not exists banners(key text primary key, file_id text)")
 db.execute("""create table if not exists prices(
     kind text, pack text, price real, primary key(kind, pack))""")
-# миграция: время оплаты и выдачи заказа (для веб-панели и статистики)
+# цены в рублях (DonationAlerts) — отдельная таблица, чтобы не ломать старую
+db.execute("""create table if not exists prices_rub(
+    kind text, pack text, price real, primary key(kind, pack))""")
+# состояние интеграции DonationAlerts (например, последний увиденный донат)
+db.execute("create table if not exists da_state(key text primary key, value text)")
+# миграции заказов: время оплаты/выдачи, валюта, номер доната DonationAlerts
 _order_cols = {r[1] for r in db.execute("pragma table_info(orders)")}
 if "paid_at" not in _order_cols:
     db.execute("alter table orders add column paid_at integer")
 if "done_at" not in _order_cols:
     db.execute("alter table orders add column done_at integer")
+if "currency" not in _order_cols:
+    db.execute("alter table orders add column currency text default 'TON'")
+if "donation_id" not in _order_cols:
+    db.execute("alter table orders add column donation_id integer")
 if not db.execute("select 1 from prices").fetchone():
     for p, v in DEFAULT_STARS.items():
         db.execute("insert into prices values('stars',?,?)", (p, v))
     for p, v in DEFAULT_PREM.items():
         db.execute("insert into prices values('prem',?,?)", (p, v))
+if not db.execute("select 1 from prices_rub").fetchone():
+    for p, v in DEFAULT_RUB_STARS.items():
+        db.execute("insert into prices_rub values('stars',?,?)", (p, v))
+    for p, v in DEFAULT_RUB_PREM.items():
+        db.execute("insert into prices_rub values('prem',?,?)", (p, v))
 db.commit()
 
 
 def reload_prices():
     STARS.clear()
     PREM.clear()
+    RUB_STARS.clear()
+    RUB_PREM.clear()
     for kind, pack, price in db.execute(
             "select kind, pack, price from prices "
             "order by cast(pack as integer)"):
         (STARS if kind == "stars" else PREM)[pack] = price
+    for kind, pack, price in db.execute(
+            "select kind, pack, price from prices_rub "
+            "order by cast(pack as integer)"):
+        (RUB_STARS if kind == "stars" else RUB_PREM)[pack] = price
 
 
 reload_prices()
@@ -194,7 +222,8 @@ async def screen(c, key, text, markup=None):
 
 
 MENU_TEXT = ("✨ <b>Бот для покупки звёзд ⭐ и Telegram Premium 👑</b>\n\n"
-             "✅ Лучшие цены\n\n"
+             "✅ Лучшие цены\n"
+             "💎 Оплата в TON или рублями (DonationAlerts)\n\n"
              "🎁 Выдача после оплаты в течение нескольких минут!")
 
 
@@ -208,18 +237,35 @@ def fmt(v):
     return f"{v:.4f}".rstrip("0").rstrip(".")
 
 
-def packs_view(kind, target):
+def money(price, currency="TON"):
+    """Сумма заказа с валютой: TON (Crypto Bot) или ₽ (DonationAlerts)."""
+    if (currency or "TON").upper() == "RUB":
+        return f"{fmt(price)} ₽"
+    return f"{fmt(price)} TON"
+
+
+def method_name(currency="TON"):
+    return "DonationAlerts" if (currency or "TON").upper() == "RUB" else "Crypto Bot (TON)"
+
+
+def packs_view(kind, target, currency="TON"):
+    """Клавиатура выбора пакета. currency: 'TON' (Crypto Pay) или 'RUB' (DonationAlerts)."""
+    rub = currency == "RUB"
+    stars_t, prem_t = (RUB_STARS, RUB_PREM) if rub else (STARS, PREM)
+    unit = "₽" if rub else "TON"
+    prefix = "buyrub" if rub else "buy"
     if kind == "stars":
-        items = [(f"{p} ⭐ — {fmt(pr)} TON", f"buy:stars:{p}")
-                 for p, pr in STARS.items()]
+        items = [(f"{p} ⭐ — {fmt(pr)} {unit}", f"{prefix}:stars:{p}")
+                 for p, pr in stars_t.items()]
         rows = [items[i:i + 2] for i in range(0, len(items), 2)]
         title = "⭐ <b>Выберите количество звёзд</b>"
     else:
-        rows = [[(f"{PREM_NAMES[p]} — {fmt(pr)} TON", f"buy:prem:{p}")]
-                for p, pr in PREM.items()]
+        rows = [[(f"{PREM_NAMES[p]} — {fmt(pr)} {unit}", f"{prefix}:prem:{p}")]
+                for p, pr in prem_t.items()]
         title = "🎁 <b>Выберите срок Premium</b>"
     rows.append([("❌ Отмена", "menu")])
-    return f"{title}\nПолучатель: <b>{target}</b>", kb(*rows)
+    pay = "💳 Оплата: рубли (DonationAlerts)" if rub else "💎 Оплата: TON (Crypto Bot)"
+    return f"{title}\nПолучатель: <b>{target}</b>\n{pay}", kb(*rows)
 
 
 async def process_paid(iid):
@@ -230,15 +276,16 @@ async def process_paid(iid):
     db.commit()
     if cur.rowcount == 0:
         return False
-    user_id, uname, item, target, price = db.execute(
-        "select user_id,uname,item,target,price from orders where invoice_id=?",
-        (iid,)).fetchone()
+    user_id, uname, item, target, price, currency = db.execute(
+        "select user_id,uname,item,target,price,currency from orders "
+        "where invoice_id=?", (iid,)).fetchone()
     text = (f"💰 <b>Новый оплаченный заказ</b>\n\n"
             f"👤 Покупатель: {html.escape(uname)}\n"
             f"🆔 ID: <code>{user_id}</code>\n"
             f"📦 Товар: <b>{item}</b>\n"
             f"🎯 Отправить на: <b>{html.escape(target)}</b>\n"
-            f"💵 Оплачено: <b>{fmt(price)} TON</b>\n"
+            f"💵 Оплачено: <b>{money(price, currency)}</b>\n"
+            f"💳 Способ: {method_name(currency)}\n"
             f"🧾 Счёт: <code>{iid}</code>")
     markup = kb([("✅ Выдано", f"done:{iid}")])
     sent = False
@@ -261,10 +308,12 @@ async def process_paid(iid):
 
 
 async def poller():
+    """Опрос счетов Crypto Pay (только заказы в TON)."""
     while True:
         try:
             ids = [r[0] for r in db.execute(
-                "select invoice_id from orders where status='new' and created>?",
+                "select invoice_id from orders where status='new' "
+                "and coalesce(currency,'TON')='TON' and created>?",
                 (time.time() - 7200,)).fetchall()]
             for i in range(0, len(ids), 50):
                 chunk = ids[i:i + 50]
@@ -276,6 +325,210 @@ async def poller():
         except Exception as e:
             print("poll error:", e)
         await asyncio.sleep(15)
+
+
+# ---------- DonationAlerts (оплата рублями) ----------
+_da_user_cache = {"user": None, "ts": 0.0}
+RUB_ORDER_TTL = 86400  # рублёвый заказ ждём оплату сутки
+
+
+async def da_api(method, path, params=None):
+    """Запрос к API DonationAlerts (токен из DONATIONALERTS_TOKEN)."""
+    if not DONATIONALERTS_TOKEN:
+        raise RuntimeError("DONATIONALERTS_TOKEN не задан")
+    headers = {"Authorization": "Bearer " + DONATIONALERTS_TOKEN,
+               "Accept": "application/json"}
+    async with http().request(method, DA_API + path, params=params,
+                              headers=headers,
+                              timeout=aiohttp.ClientTimeout(total=15)) as r:
+        try:
+            data = await r.json(content_type=None)
+        except Exception:
+            data = {}
+        if r.status != 200:
+            msg = data.get("message") if isinstance(data, dict) else ""
+            raise RuntimeError(f"donationalerts {r.status}: {msg or 'ошибка'}")
+        return data
+
+
+async def da_user(force=False):
+    """Профиль DonationAlerts: code — ник для ссылки на донат."""
+    now = time.time()
+    if (not force and _da_user_cache["user"]
+            and now - _da_user_cache["ts"] < 900):
+        return _da_user_cache["user"]
+    data = await da_api("GET", "/user/oauth")
+    u = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(u, dict):
+        u = data if isinstance(data, dict) else {}
+    _da_user_cache["user"] = u
+    _da_user_cache["ts"] = now
+    return u
+
+
+def da_page_setting():
+    """Ссылка на страницу доната, сохранённая в админ-панели."""
+    row = db.execute("select value from da_state where key='page_url'").fetchone()
+    return (row[0] if row and row[0] else "").strip()
+
+
+def da_page_url(username=None):
+    """Ссылка на страницу доната DonationAlerts (панель → настройка → профиль)."""
+    page = da_page_setting() or DONATIONALERTS_URL.strip()
+    if page:
+        return page.rstrip("/")
+    if username:
+        return f"https://www.donationalerts.com/r/{username}"
+    return ""
+
+
+async def da_page():
+    """Страница для оплаты: из настроек или из профиля DonationAlerts (если хватает прав токена)."""
+    page = da_page_url()
+    if page:
+        return page, None
+    try:
+        u = await da_user()
+    except Exception as e:
+        print("da_user error:", repr(e), flush=True)
+        return "", None
+    code = (u.get("code") or u.get("name") or "").strip()
+    return (da_page_url(code), u) if code else ("", u)
+
+
+def next_rub_order_id():
+    row = db.execute("select max(invoice_id) from orders where invoice_id>=?",
+                     (DA_ID_BASE,)).fetchone()
+    return max(DA_ID_BASE, (row[0] or DA_ID_BASE)) + 1
+
+
+def _donation_amount(don):
+    """Сумма доната в валюте аккаунта (RUB), если API её отдал."""
+    for key in ("amount_in_user_currency", "amount"):
+        try:
+            v = float(don.get(key))
+            if v > 0:
+                return v
+        except (TypeError, ValueError):
+            continue
+    return 0.0
+
+
+async def da_try_match(don):
+    """Пытается зачесть донат как оплату рублёвого заказа.
+    Возвращает invoice_id при успехе или None."""
+    try:
+        did = int(don.get("id") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not did:
+        return None
+    if db.execute("select 1 from orders where donation_id=? limit 1",
+                  (did,)).fetchone():
+        return None
+    amount = _donation_amount(don)
+    if amount <= 0:
+        return None
+    msg = str(don.get("message") or "")
+    rows = db.execute(
+        "select invoice_id, price, created from orders "
+        "where status='new' and coalesce(currency,'TON')='RUB' "
+        "and created>=? order by created asc, invoice_id asc",
+        (int(time.time()) - RUB_ORDER_TTL,)).fetchall()
+    if not rows:
+        return None
+    order = None
+    # 1) номер заказа в сообщении доната — самый надёжный способ
+    m = re.search(r"\b(\d{12,16})\b", msg)
+    if m:
+        oid = int(m.group(1))
+        for iid, price, _ in rows:
+            if iid == oid:
+                order = iid
+                break
+    # 2) иначе — совпадение суммы (самый ранний неоплаченный заказ с такой ценой)
+    if order is None:
+        tol = 0.51
+        for iid, price, _ in rows:
+            if abs(float(price) - amount) < tol:
+                order = iid
+                break
+    if order is None:
+        return None
+    db.execute("update orders set donation_id=? where invoice_id=?",
+               (did, order))
+    db.commit()
+    ok = await process_paid(order)
+    if ok:
+        print(f"da: донат #{did} на {amount:g} ₽ зачтён как заказ #{order}",
+              flush=True)
+        return order
+    return None
+
+
+async def _da_set_last(value):
+    db.execute("insert or replace into da_state values('last_id', ?)",
+               (str(int(value)),))
+    db.commit()
+
+
+async def da_poll_once():
+    """Забирает новые донаты DonationAlerts и сопоставляет их с заказами.
+    При самом первом запуске запоминает текущие донаты как историю."""
+    if not DONATIONALERTS_TOKEN:
+        return
+    data = await da_api("GET", "/alerts/donations", params={"page": 1})
+    items = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not items:
+        return
+    ids = []
+    for x in items:
+        try:
+            ids.append(int(x.get("id") or 0))
+        except (TypeError, ValueError):
+            pass
+    if not ids:
+        return
+    row = db.execute("select value from da_state where key='last_id'").fetchone()
+    if row is None:
+        # первый запуск: старые донаты не трогаем, только запоминаем границу
+        await _da_set_last(max(ids))
+        print("da: базовый id донатов =", max(ids), flush=True)
+        return
+    last_id = int(row[0])
+    fresh = sorted((x for x in items if int(x.get("id") or 0) > last_id),
+                   key=lambda x: int(x.get("id") or 0))
+    for don in fresh:
+        try:
+            matched = await da_try_match(don)
+        except Exception as e:
+            print("da match error:", repr(e), flush=True)
+            matched = None
+        await _da_set_last(int(don.get("id") or 0))
+        if not matched:
+            # донат пришёл, но заказ не найден — сообщим админу
+            try:
+                who = don.get("username") or don.get("name") or "аноним"
+                await bot.send_message(
+                    ADMIN_ID,
+                    "⚠️ <b>Донат без заказа</b>\n\n"
+                    f"💵 {html.escape(str(don.get('amount')))} ₽ от "
+                    f"{html.escape(str(who))}\n"
+                    f"💬 {html.escape(str(don.get('message') or '—'))[:200]}\n\n"
+                    "Заказ не найден автоматически — проверь вручную.")
+            except Exception:
+                pass
+
+
+async def da_poller():
+    if not DONATIONALERTS_TOKEN:
+        return
+    while True:
+        try:
+            await da_poll_once()
+        except Exception as e:
+            print("da poll error:", repr(e), flush=True)
+        await asyncio.sleep(12)
 
 
 # ---------- админ ----------
@@ -318,16 +571,26 @@ def prices_text():
     st = "\n".join(f"{p} ⭐ — <b>{fmt(v)}</b> TON" for p, v in STARS.items())
     pr = "\n".join(f"{PREM_NAMES[p]} — <b>{fmt(v)}</b> TON"
                    for p, v in PREM.items())
-    return f"💱 <b>Цены</b>\n\n⭐ Звёзды:\n{st}\n\n🎁 Premium:\n{pr}"
+    rst = "\n".join(f"{p} ⭐ — <b>{fmt(v)}</b> ₽" for p, v in RUB_STARS.items())
+    rpr = "\n".join(f"{PREM_NAMES[p]} — <b>{fmt(v)}</b> ₽"
+                    for p, v in RUB_PREM.items())
+    return (f"💱 <b>Цены</b>\n\n"
+            f"💎 <b>TON (Crypto Bot)</b>\n⭐ Звёзды:\n{st}\n\n🎁 Premium:\n{pr}\n\n"
+            f"💳 <b>Рубли (DonationAlerts)</b>\n⭐ Звёзды:\n{rst}\n\n"
+            f"🎁 Premium:\n{rpr}")
 
 
 CENA_HELP = (
-    "<b>Как менять:</b>\n"
+    "<b>Как менять (TON):</b>\n"
     "<code>/cena 100 1.95</code> — цена пакета звёзд\n"
     "<code>/cena 600 9.5</code> — новый пакет (если такого нет)\n"
     "<code>/cena del 600</code> — удалить пакет звёзд\n"
     "<code>/cena prem 3 13.5</code> — Premium (3, 6 или 12 мес.)\n"
-    "<code>/cena % 5</code> — все цены +5% (минус снижает)")
+    "<code>/cena % 5</code> — все цены +5% (минус снижает)\n\n"
+    "<b>Рубли (DonationAlerts):</b> добавь <code>rub</code> первым словом:\n"
+    "<code>/cena rub 100 199</code> · <code>/cena rub prem 3 990</code>\n"
+    "<code>/cena rub del 600</code> · <code>/cena rub % 5</code>\n\n"
+    "Удобнее всего — в панели /panel → Цены.")
 
 
 def parse_price(s):
@@ -344,26 +607,32 @@ async def cena(m: Message, command: CommandObject):
     args = (command.args or "").replace(",", ".").split()
     if not args:
         return await m.answer(prices_text() + "\n\n" + CENA_HELP)
+    table, stars_d, prem_d = "prices", STARS, PREM
+    if args[0].lower() in ("rub", "₽", "руб"):
+        table, stars_d, prem_d = "prices_rub", RUB_STARS, RUB_PREM
+        args = args[1:]
+        if not args:
+            return await m.answer(prices_text() + "\n\n" + CENA_HELP)
     try:
         if args[0] == "%" and len(args) == 2:
             k = 1 + float(args[1]) / 100
             if not 0 < k < 10:
                 raise ValueError
-            db.execute("update prices set price=round(price*?,4)", (k,))
+            db.execute(f"update {table} set price=round(price*?,4)", (k,))
         elif args[0] == "del" and len(args) == 2:
-            if len(STARS) <= 1:
+            if len(stars_d) <= 1:
                 return await m.answer("Нельзя удалить последний пакет звёзд.")
             cur = db.execute(
-                "delete from prices where kind='stars' and pack=?", (args[1],))
+                f"delete from {table} where kind='stars' and pack=?", (args[1],))
             if cur.rowcount == 0:
                 return await m.answer("Такого пакета нет.\n\n" + prices_text())
         elif args[0] == "prem" and len(args) == 3:
             if args[1] not in PREM_NAMES:
                 raise ValueError
-            db.execute("insert or replace into prices values('prem',?,?)",
+            db.execute(f"insert or replace into {table} values('prem',?,?)",
                        (args[1], parse_price(args[2])))
         elif len(args) == 2 and args[0].isdigit() and int(args[0]) > 0:
-            db.execute("insert or replace into prices values('stars',?,?)",
+            db.execute(f"insert or replace into {table} values('stars',?,?)",
                        (str(int(args[0])), parse_price(args[1])))
         else:
             raise ValueError
@@ -382,9 +651,20 @@ async def stats(m: Message):
 
     def agg(since):
         return db.execute(
-            "select count(*), coalesce(sum(price),0) from orders "
-            "where status in ('paid','done') and created>?",
+            "select count(*), "
+            "coalesce(sum(case when coalesce(currency,'TON')='TON' "
+            "then price end),0), "
+            "coalesce(sum(case when currency='RUB' then price end),0) "
+            "from orders where status in ('paid','done') and created>?",
             (since,)).fetchone()
+
+    def line(name, row):
+        parts = []
+        if row[1] or not row[2]:
+            parts.append(f"<b>{row[1]:.2f} TON</b>")
+        if row[2]:
+            parts.append(f"<b>{row[2]:.2f} ₽</b>")
+        return f"{name}: <b>{row[0]}</b> зак. / " + " · ".join(parts)
 
     d, w, a = agg(now - 86400), agg(now - 7 * 86400), agg(0)
     users = db.execute("select count(*) from users").fetchone()[0]
@@ -394,9 +674,9 @@ async def stats(m: Message):
         "📊 <b>Статистика</b>\n\n"
         f"👥 Пользователей: <b>{users}</b>\n"
         f"⏳ Ждут выдачи: <b>{waiting}</b>\n\n"
-        f"За 24 часа: <b>{d[0]}</b> зак. / <b>{d[1]:.2f} TON</b>\n"
-        f"За 7 дней: <b>{w[0]}</b> зак. / <b>{w[1]:.2f} TON</b>\n"
-        f"За всё время: <b>{a[0]}</b> зак. / <b>{a[1]:.2f} TON</b>")
+        + line("За 24 часа", d) + "\n"
+        + line("За 7 дней", w) + "\n"
+        + line("За всё время", a))
 
 
 async def deliver(uid, data):
@@ -525,14 +805,55 @@ async def menu(c: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data.startswith("kind:"))
 async def kind(c: CallbackQuery, state: FSMContext):
     await c.answer()
-    await state.set_state(Form.username)
+    kind_name = c.data.split(":")[1]
+    if kind_name not in ("stars", "prem"):
+        return
+    await state.clear()
+    title = "⭐ <b>Звёзды</b>" if kind_name == "stars" else "🎁 <b>Telegram Premium</b>"
+    rub_ok = bool(DONATIONALERTS_TOKEN or DONATIONALERTS_URL)
+    rub_note = "" if rub_ok else "\n<i>Оплата рублями временно недоступна.</i>"
     r = await screen(
         c, "user",
-        "➤ <b>Введите юзернейм, кому отправить</b>\n(пример: @pkact):",
+        f"{title}\n\n💳 <b>Выберите способ оплаты:</b>\n\n"
+        f"💎 <b>TON</b> — через Crypto Bot\n"
+        f"💳 <b>Рубли</b> — через DonationAlerts{rub_note}",
+        kb([("💎 TON (Crypto Bot)", f"pay:ton:{kind_name}")],
+           [("💳 Рубли (DonationAlerts)", f"pay:rub:{kind_name}")],
+           [("❌ Отмена", "menu")]))
+    msg = r if hasattr(r, "message_id") else c.message
+    await state.update_data(mid=msg.message_id, photo=bool(getattr(msg, "photo", None)))
+
+
+@dp.callback_query(F.data.startswith("pay:"))
+async def pay_method(c: CallbackQuery, state: FSMContext):
+    parts = c.data.split(":")
+    if len(parts) != 3:
+        return await c.answer()
+    _, cur, kind_name = parts
+    if kind_name not in ("stars", "prem") or cur not in ("ton", "rub"):
+        return await c.answer()
+    currency = "RUB" if cur == "rub" else "TON"
+    if currency == "RUB":
+        page = ""
+        try:
+            page, _u = await da_page()
+        except Exception as e:
+            print("da_page error:", repr(e))
+            page = DONATIONALERTS_URL.rstrip("/") if DONATIONALERTS_URL else ""
+        if not page:
+            return await c.answer(
+                "Оплата рублями временно недоступна — попробуй TON.", show_alert=True)
+    await c.answer()
+    await state.update_data(kind=kind_name, currency=currency)
+    await state.set_state(Form.username)
+    label = ("⭐ Звёзды" if kind_name == "stars" else "🎁 Premium") + (
+        " · оплата ₽ (DonationAlerts)" if currency == "RUB" else " · оплата TON")
+    r = await screen(
+        c, "user",
+        f"<b>{label}</b>\n\n➤ <b>Введите юзернейм, кому отправить</b>\n(пример: @pkact):",
         kb([("🎁 Себе", "self")], [("❌ Отмена", "menu")]))
-    msg = r if r else c.message
-    await state.update_data(kind=c.data.split(":")[1],
-                            mid=msg.message_id, photo=bool(msg.photo))
+    msg = r if hasattr(r, "message_id") else c.message
+    await state.update_data(mid=msg.message_id, photo=bool(getattr(msg, "photo", None)))
 
 
 @dp.callback_query(F.data == "self")
@@ -547,7 +868,7 @@ async def self_(c: CallbackQuery, state: FSMContext):
     target = "@" + c.from_user.username
     await state.update_data(target=target)
     await state.set_state(None)
-    text, markup = packs_view(d["kind"], target)
+    text, markup = packs_view(d["kind"], target, d.get("currency", "TON"))
     await screen(c, d["kind"], text, markup)
 
 
@@ -571,7 +892,7 @@ async def got_username(m: Message, state: FSMContext):
     target = "@" + t.lstrip("@")
     await state.update_data(target=target)
     await state.set_state(None)
-    text, markup = packs_view(d["kind"], target)
+    text, markup = packs_view(d["kind"], target, d.get("currency", "TON"))
     await show(m.chat.id, mid, ph, d["kind"], text, markup)
 
 
@@ -606,9 +927,9 @@ async def buy(c: CallbackQuery, state: FSMContext):
     uname = f"{u.full_name} (" + (f"@{u.username}" if u.username else "нет юзернейма") + ")"
     db.execute(
         "insert into orders(invoice_id, user_id, uname, item, target, price, "
-        "status, created) values(?,?,?,?,?,?,?,?)",
+        "status, created, currency) values(?,?,?,?,?,?,?,?,?)",
         (inv["invoice_id"], u.id, uname, item, target, price,
-         "new", int(time.time())))
+         "new", int(time.time()), "TON"))
     db.commit()
     await screen(
         c, "order",
@@ -617,6 +938,54 @@ async def buy(c: CallbackQuery, state: FSMContext):
         f"Оплата определяется автоматически.",
         kb([("💳 Оплатить", inv["bot_invoice_url"])],
            [("✅ Я оплатил", f"chk:{inv['invoice_id']}")],
+           [("❌ Отмена", "menu")]))
+
+
+@dp.callback_query(F.data.startswith("buyrub:"))
+async def buy_rub(c: CallbackQuery, state: FSMContext):
+    """Оплата рублями через DonationAlerts: создаём заказ и ссылку на донат."""
+    _, k, p = c.data.split(":")
+    d = await state.get_data()
+    target = d.get("target")
+    if not target:
+        return await c.answer("Начни заново: /start", show_alert=True)
+    table = RUB_STARS if k == "stars" else RUB_PREM
+    if p not in table:
+        return await c.answer("Цены обновились, начни заново: /start",
+                              show_alert=True)
+    await c.answer()
+    price = table[p]
+    item = f"{p} ⭐" if k == "stars" else f"Premium {PREM_NAMES[p]}"
+    page = ""
+    try:
+        page, _u = await da_page()
+    except Exception as e:
+        print("da_page error:", repr(e))
+        page = DONATIONALERTS_URL.rstrip("/") if DONATIONALERTS_URL else ""
+    if not page:
+        await screen(c, "order",
+                     "⚠️ Оплата рублями сейчас недоступна.\n"
+                     "Попробуй оплатить в TON или зайди чуть позже.",
+                     kb([("⬅️ В меню", "menu")]))
+        return
+    iid = next_rub_order_id()
+    u = c.from_user
+    uname = f"{u.full_name} (" + (f"@{u.username}" if u.username else "нет юзернейма") + ")"
+    db.execute(
+        "insert into orders(invoice_id, user_id, uname, item, target, price, "
+        "status, created, currency) values(?,?,?,?,?,?,?,?,?)",
+        (iid, u.id, uname, item, target, price, "new", int(time.time()), "RUB"))
+    db.commit()
+    await screen(
+        c, "order",
+        f"🧾 <b>Заказ</b>\n\nТовар: <b>{item}</b>\nПолучатель: <b>{target}</b>\n"
+        f"К оплате: <b>{money(price, 'RUB')}</b>\n\n"
+        f"1. Нажми «Оплатить» и переведи <b>ровно {money(price, 'RUB')}</b>.\n"
+        f"2. В комментарии к донату напиши номер: <code>{iid}</code>\n\n"
+        f"Оплата подтвердится автоматически в течение минуты "
+        f"(заказ ждём 24 часа).",
+        kb([("💳 Оплатить", page)],
+           [("✅ Я оплатил", f"chkrub:{iid}")],
            [("❌ Отмена", "menu")]))
 
 
@@ -634,6 +1003,31 @@ async def check(c: CallbackQuery):
         return await c.answer("Пока не оплачено", show_alert=True)
     await process_paid(iid)
     await c.answer("Оплата принята ✅", show_alert=True)
+
+
+@dp.callback_query(F.data.startswith("chkrub:"))
+async def check_rub(c: CallbackQuery):
+    """Кнопка «Я оплатил» для рублёвого заказа: сразу опрашиваем DonationAlerts."""
+    try:
+        iid = int(c.data.split(":")[1])
+    except ValueError:
+        return await c.answer()
+    row = db.execute("select status from orders where invoice_id=?",
+                     (iid,)).fetchone()
+    if not row:
+        return await c.answer("Заказ не найден", show_alert=True)
+    if row[0] != "new":
+        return await c.answer("Оплата уже принята ✅", show_alert=True)
+    try:
+        await da_poll_once()
+    except Exception as e:
+        print("da check error:", repr(e))
+    row = db.execute("select status from orders where invoice_id=?",
+                     (iid,)).fetchone()
+    if row and row[0] != "new":
+        return await c.answer("Оплата принята ✅", show_alert=True)
+    await c.answer("Пока не вижу оплату. Если уже перевёл — подожди "
+                   "полминуты и нажми ещё раз.", show_alert=True)
 
 
 async def mark_done(iid):
@@ -683,15 +1077,22 @@ async def profile(c: CallbackQuery):
     await c.answer()
     since = db.execute("select since from users where id=?",
                        (c.from_user.id,)).fetchone()
-    cnt, total = db.execute(
-        "select count(*), coalesce(sum(price),0) from orders "
-        "where user_id=? and status in ('paid','done')",
+    cnt, total_ton, total_rub = db.execute(
+        "select count(*), "
+        "coalesce(sum(case when coalesce(currency,'TON')='TON' then price end),0), "
+        "coalesce(sum(case when currency='RUB' then price end),0) "
+        "from orders where user_id=? and status in ('paid','done')",
         (c.from_user.id,)).fetchone()
+    parts = []
+    if total_ton or not total_rub:
+        parts.append(f"~{total_ton:.2f} TON")
+    if total_rub:
+        parts.append(f"~{total_rub:.2f} ₽")
     await screen(
         c, "profile",
         f"👤 <b>Личный кабинет</b>\n\nТвой ID: <code>{c.from_user.id}</code>\n"
         f"В боте с: {since[0] if since else '-'}\n\n"
-        f"Покупок: <b>{cnt}</b> (~{total:.2f} TON)",
+        f"Покупок: <b>{cnt}</b> ({' · '.join(parts)})",
         kb([("📦 Мои заказы", "history"), ("🏆 Лидерборд", "lb")],
            [("📈 График TON", "ch:d:usd")],
            [("⬅️ Назад", "menu")]))
@@ -700,20 +1101,22 @@ async def profile(c: CallbackQuery):
 @dp.callback_query(F.data == "history")
 async def history(c: CallbackQuery):
     await c.answer()
+    now_ts = time.time()
     rows = db.execute(
-        "select item, target, price, status, created from orders "
+        "select item, target, price, status, created, currency from orders "
         "where user_id=? and (status in ('paid','done') "
-        "or (status='new' and created>?)) "
+        "or (status='new' and ((coalesce(currency,'TON')='TON' and created>?) "
+        "or (currency='RUB' and created>?)))) "
         "order by created desc limit 10",
-        (c.from_user.id, time.time() - 3600)).fetchall()
+        (c.from_user.id, now_ts - 3600, now_ts - RUB_ORDER_TTL)).fetchall()
     names = {"new": "⏳ ждёт оплаты",
              "paid": "💳 оплачено, скоро выдадим",
              "done": "✅ выдано"}
     lines = []
-    for item, target, price, status, created in rows:
+    for item, target, price, status, created, currency in rows:
         when = datetime.fromtimestamp(created).strftime("%d.%m %H:%M")
         lines.append(f"<b>{item}</b> → {html.escape(target)}\n"
-                     f"{fmt(price)} TON · {names[status]} · {when}")
+                     f"{money(price, currency)} · {names[status]} · {when}")
     text = "📦 <b>Мои заказы</b>\n\n"
     text += ("\n\n".join(lines) if lines
              else "Заказов пока нет. Самое время купить звёзды ⭐")
@@ -1037,9 +1440,11 @@ async def top(c: CallbackQuery):
     since = {"day": now - 86400, "week": now - 7 * 86400, "all": 0}[period]
     title = {"day": "📅 Топ дня", "week": "📆 Топ недели",
              "all": "🏅 Топ за всё время"}[period]
+    # лидерборд считаем по заказам в TON (рубли не смешиваем с TON)
     rows = db.execute(
         "select user_id, max(uname), sum(price) from orders "
         "where status in ('paid','done') and created>? "
+        "and coalesce(currency,'TON')='TON' "
         "group by user_id order by sum(price) desc limit 10",
         (since,)).fetchall()
     medals = ["🥇", "🥈", "🥉"]
@@ -1052,12 +1457,14 @@ async def top(c: CallbackQuery):
     text += "\n".join(lines) if lines else "Пока никто ничего не купил. Стань первым! ✨"
     mine = db.execute(
         "select coalesce(sum(price),0) from orders "
-        "where user_id=? and status in ('paid','done') and created>?",
+        "where user_id=? and status in ('paid','done') and created>? "
+        "and coalesce(currency,'TON')='TON'",
         (c.from_user.id, since)).fetchone()[0]
     if mine > 0:
         place = db.execute(
             "select count(*)+1 from (select sum(price) s from orders "
             "where status in ('paid','done') and created>? "
+            "and coalesce(currency,'TON')='TON' "
             "group by user_id) where s > ?", (since, mine)).fetchone()[0]
         text += f"\n\n📍 Твоё место: <b>{place}</b> ({mine:.2f} TON)"
     await screen(
@@ -1076,6 +1483,32 @@ async def web_ton_rate():
     return prices or None
 
 
+async def web_da_status():
+    """Статус DonationAlerts для админ-панели: работает ли API и задана ли ссылка."""
+    page = da_page_url()
+    if not DONATIONALERTS_TOKEN:
+        return {"configured": False, "ok": False, "page": page,
+                "error": "Не задан DONATIONALERTS_TOKEN — оплата рублями "
+                         "не будет подтверждаться автоматически"}
+    try:
+        await da_api("GET", "/alerts/donations", params={"page": 1})
+    except Exception as e:
+        return {"configured": True, "ok": False, "page": page,
+                "error": f"API DonationAlerts: {str(e)[:160]}"}
+    # если ссылка ещё не задана, пробуем узнать ник из профиля (нужен scope oauth-user-show)
+    if not page:
+        try:
+            u = await da_user(force=True)
+            code = (u.get("code") or u.get("name") or "").strip()
+            if code:
+                page = da_page_url(code)
+        except Exception:
+            pass
+    return {"configured": True, "ok": True, "page": page,
+            "warning": "" if page else
+            "Укажи ссылку на страницу доната — без неё кнопка оплаты рублями не появится"}
+
+
 async def start_web_server():
     """Сайт и админ-панель (webapp.py) на том же порту, что и /health.
     Render сам задаёт PORT и ждёт, что сервис слушает этот порт.
@@ -1087,6 +1520,7 @@ async def start_web_server():
         db=db, admin_id=ADMIN_ID, secret=PANEL_SECRET,
         reload_prices=reload_prices, mark_done=mark_done,
         support_url=SUPPORT_URL, ton_rate=web_ton_rate,
+        da_status=web_da_status,
         bot_username="ahegaostars_bot")
     from aiohttp import web
 
@@ -1146,6 +1580,7 @@ async def main():
         print("commands error:", e)
     await load_local_banners()
     asyncio.create_task(poller())
+    asyncio.create_task(da_poller())
     try:
         await dp.start_polling(bot)
     finally:

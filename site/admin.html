@@ -133,17 +133,24 @@
           <div class="panel">
             <div class="panel-head">
               <h2 class="panel-title">Выручка по дням</h2>
-              <div class="segmented segmented-sm" id="chart-days" role="group" aria-label="Период графика" style="--seg-count: 3; --seg-index: 1;">
-                <span class="segmented-thumb" aria-hidden="true"></span>
-                <button type="button" class="segmented-item" data-days="7" aria-pressed="false">7 дней</button>
-                <button type="button" class="segmented-item" data-days="14" aria-pressed="true">14 дней</button>
-                <button type="button" class="segmented-item" data-days="30" aria-pressed="false">30 дней</button>
+              <div class="panel-toggles">
+                <div class="segmented segmented-sm" id="chart-cur" role="group" aria-label="Валюта графика" style="--seg-count: 2; --seg-index: 0;">
+                  <span class="segmented-thumb" aria-hidden="true"></span>
+                  <button type="button" class="segmented-item" data-cur="TON" aria-pressed="true">TON</button>
+                  <button type="button" class="segmented-item" data-cur="RUB" aria-pressed="false">₽</button>
+                </div>
+                <div class="segmented segmented-sm" id="chart-days" role="group" aria-label="Период графика" style="--seg-count: 3; --seg-index: 1;">
+                  <span class="segmented-thumb" aria-hidden="true"></span>
+                  <button type="button" class="segmented-item" data-days="7" aria-pressed="false">7 дней</button>
+                  <button type="button" class="segmented-item" data-days="14" aria-pressed="true">14 дней</button>
+                  <button type="button" class="segmented-item" data-days="30" aria-pressed="false">30 дней</button>
+                </div>
               </div>
             </div>
             <div class="chart-wrap" id="chart-wrap" tabindex="0" role="img" aria-label="График выручки">
               <div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>
             </div>
-            <div class="chart-legend"><i aria-hidden="true"></i> Выручка по оплаченным и выданным заказам, TON</div>
+            <div class="chart-legend"><i aria-hidden="true"></i> <span id="chart-legend-text">Выручка по оплаченным и выданным заказам, TON</span></div>
           </div>
 
           <div class="col-stack">
@@ -231,13 +238,43 @@
 
       <!-- ============ ЦЕНЫ ============ -->
       <section class="view" id="view-prices" aria-label="Цены" hidden>
+        <div class="prices-toolbar view-toolbar">
+          <div class="segmented" role="group" aria-label="Какую валюту цен редактировать" id="price-currency" style="--seg-count: 2; --seg-index: 0;">
+            <span class="segmented-thumb" aria-hidden="true"></span>
+            <button type="button" class="segmented-item" data-pcur="TON" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="14" rx="3"/><path d="M2.5 10h19"/><path d="M16.5 15h2"/></svg>
+              TON · Crypto Bot
+            </button>
+            <button type="button" class="segmented-item" data-pcur="RUB" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h6.5a4 4 0 0 1 0 8H7zM7 12v8M5 16h7"/></svg>
+              ₽ · DonationAlerts
+            </button>
+          </div>
+          <p class="prices-note" id="price-currency-note">Цены в TON — для оплаты через Crypto Bot</p>
+        </div>
+
+        <div class="da-box" id="da-box" hidden>
+          <div class="da-box-info">
+            <span class="da-dot" id="da-dot" aria-hidden="true"></span>
+            <div class="da-box-text">
+              <strong id="da-title">DonationAlerts</strong>
+              <p id="da-text"></p>
+            </div>
+          </div>
+          <form class="da-form" id="da-form" novalidate>
+            <label class="sr-only" for="da-url">Ссылка на страницу доната DonationAlerts</label>
+            <input class="field-input" id="da-url" name="da_url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.donationalerts.com/r/твой_ник">
+            <button class="btn btn-secondary btn-sm" type="submit" id="da-save">Сохранить ссылку</button>
+          </form>
+        </div>
+
         <div class="price-editor">
           <div class="panel pe-card" id="pe-stars" aria-label="Пакеты звёзд"></div>
           <div class="panel pe-card" id="pe-prem" aria-label="Пакеты Premium"></div>
         </div>
 
         <div class="save-bar" id="save-bar">
-          <span class="save-bar-text"><span class="save-bar-dot" aria-hidden="true"></span>Есть несохранённые изменения</span>
+          <span class="save-bar-text"><span class="save-bar-dot" aria-hidden="true"></span><span id="save-bar-label">Есть несохранённые изменения</span></span>
           <div class="save-bar-actions">
             <button type="button" class="btn btn-ghost btn-sm" id="prices-reset">Отменить</button>
             <button type="button" class="btn btn-primary btn-sm" id="prices-save">

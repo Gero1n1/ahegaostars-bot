@@ -2387,6 +2387,46 @@ dialog.dialog.is-closing::backdrop { opacity: 0; transition: opacity 170ms ease;
 .order-card-title.cell-truncate { max-width: 100%; }
 
 /* --------------------------------------------------------------------------
+   Валюты цен, DonationAlerts
+   -------------------------------------------------------------------------- */
+.panel-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.view-toolbar { margin-bottom: 16px; }
+
+.da-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.da-box.is-warn { border-color: rgba(255, 190, 100, 0.35); background: rgba(255, 170, 70, 0.07); }
+.da-box.is-bad { border-color: rgba(255, 133, 133, 0.32); background: var(--red-soft); }
+.da-box-info { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1 1 320px; }
+.da-dot { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; flex: none; background: var(--green); box-shadow: 0 0 0 4px rgba(91, 228, 155, 0.16); }
+.da-box.is-warn .da-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(255, 157, 60, 0.16); }
+.da-box.is-bad .da-dot { background: var(--red); box-shadow: 0 0 0 4px rgba(255, 133, 133, 0.16); }
+.da-box-text { min-width: 0; }
+.da-box-text strong { display: block; font-size: 15px; font-weight: 600; }
+.da-box-text p { margin: 3px 0 0; color: var(--text-2); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.da-form { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 360px; justify-content: flex-end; }
+.da-form .field-input { flex: 1 1 220px; min-height: 38px; font-size: 14px; border-radius: 12px; }
+@media (max-width: 560px) {
+  .da-form { justify-content: stretch; }
+  .da-form .btn { flex: 1 1 100%; }
+  .da-form .field-input { min-width: 0; }
+}
+@media (max-width: 600px) {
+  .view-toolbar .segmented { width: 100%; }
+  .view-toolbar .segmented-item { padding: 0 8px; gap: 6px; font-size: 13px; min-height: 40px; }
+  .view-toolbar .segmented-item svg { width: 15px; height: 15px; }
+}
+
+/* --------------------------------------------------------------------------
    Уважение к prefers-reduced-motion
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {

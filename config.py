@@ -36,5 +36,10 @@ ORDERS_CHAT = _get("ORDERS_CHAT")
 SUPPORT_URL = _get("SUPPORT_URL", "https://t.me/ahegaostars_bot") or "https://t.me/ahegaostars_bot"
 TONAPI_KEY = _get("TONAPI_KEY")
 
+# DonationAlerts (оплата рублями): API-токен и ссылка на страницу доната.
+# Если ссылка не задана, бот возьмёт её из профиля DonationAlerts по токену.
+DONATIONALERTS_TOKEN = _get("DONATIONALERTS_TOKEN")
+DONATIONALERTS_URL = _get("DONATIONALERTS_URL")
+
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN не задан: укажи его в переменных окружения или в файле .env")
